@@ -37,3 +37,24 @@ def test_include_vars(tmp_path: Path) -> None:
             None,
         )
     ]
+
+
+def test_include_vars_conditional(tmp_path: Path) -> None:
+    pb_path = tmp_path / "pb.yml"
+    write_yaml(
+        """
+            - hosts: localhost
+              tasks:
+                - include_vars: vars.yml
+                  when: some_flag | bool
+                - debug:
+                    msg: '{{ a }}'
+        """,
+        pb_path,
+    )
+    write_yaml("a: 123", tmp_path / "vars.yml")
+    ctx = build_graph(pb_path)
+
+    results = run_all_checks(ctx)
+
+    assert results == []
