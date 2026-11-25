@@ -11,8 +11,9 @@ from ..base import Finding
 from .base import TraversalRule
 from .utils import (
     get_all_used_variables,
-    get_def_conditions,
+    get_condition_used_definitions,
     get_def_expression,
+    get_definition_id,
     get_register_all_used_variables,
 )
 
@@ -110,19 +111,11 @@ class VariableShadowingRule(TraversalRule):
             if vals_shadowed & set(uses):
                 return
 
-        all_cond_uses_shadowed = {
-            cu1  # pyright: ignore[reportUnhashable]
-            for cond in get_def_conditions(graph, shadowed)
-            for cu1 in get_all_used_variables(graph, cond)
-        }
-        all_cond_uses_shadowing = {
-            cu2  # pyright: ignore[reportUnhashable]
-            for cond in get_def_conditions(graph, shadowing)
-            for cu2 in get_all_used_variables(graph, cond)
-        }
+        all_cond_uses_shadowed = get_condition_used_definitions(graph, shadowed)
+        all_cond_uses_shadowing = get_condition_used_definitions(graph, shadowing)
 
         # Perhaps the shadowed definition shows up in the shadowing one's condition?
-        if all_cond_uses_shadowing & vals_shadowed:
+        if get_definition_id(shadowed) in all_cond_uses_shadowing:
             return
 
         # Last resort: If the shadowed definition is conditional, check whether they

@@ -87,6 +87,27 @@ def get_def_conditions(graph: Graph, v: Variable) -> list[Expression]:
     return cond_exprs
 
 
+type DefinitionId = tuple[str, int]
+
+
+def get_definition_id(v: Variable) -> DefinitionId:
+    """Identify the definition a variable value belongs to, ignoring which use it is.
+
+    Each use of a variable can produce a distinct node (different `value_version`),
+    so nodes of the same definition don't compare equal.
+    """
+    return (v.name, v.version)
+
+
+def get_condition_used_definitions(graph: Graph, v: Variable) -> set[DefinitionId]:
+    """Return the definitions of all variables used in `v`'s conditions."""
+    return {
+        get_definition_id(used)
+        for cond in get_def_conditions(graph, v)
+        for used in get_all_used_variables(graph, cond)
+    }
+
+
 def get_used_variables(graph: Graph, expr: Expression) -> list[Variable]:
     usages = graph.get_predecessors(expr, edge_type=Use)
     usages_cleaned: list[Variable] = []

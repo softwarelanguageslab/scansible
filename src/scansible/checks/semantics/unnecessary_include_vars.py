@@ -9,7 +9,7 @@ from scansible.pdg.representation import Graph, Variable
 
 from ..base import Finding
 from .base import TraversalRule
-from .utils import get_def_conditions
+from .utils import DefinitionId, get_def_conditions, get_definition_id
 
 
 @final
@@ -24,9 +24,9 @@ class UnnecessaryIncludeVarsRule(TraversalRule):
             if node.scope_level == EnvironmentType.INCLUDE_VARS.value
         ]
         # Group into unique definitions so we only emit a warning for the first value version
-        grouped_included_vars: dict[tuple[str, int], set[Variable]] = defaultdict(set)
+        grouped_included_vars: dict[DefinitionId, set[Variable]] = defaultdict(set)
         for v in included_vars:
-            grouped_included_vars[(v.name, v.version)].add(v)
+            grouped_included_vars[get_definition_id(v)].add(v)
 
         results: list[Finding] = []
         for vs in grouped_included_vars.values():

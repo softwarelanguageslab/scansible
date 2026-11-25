@@ -10,14 +10,14 @@ from scansible.pdg.representation import Expression, Graph, Variable
 
 from ..base import Finding
 from .base import TraversalRule
-from .utils import get_def_expression, walk_data_dependencies
+from .utils import get_def_expression, get_definition_id, walk_data_dependencies
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
 
     from scansible.pdg.representation import NodeLocation
 
-    from .utils import DependencyWalk
+    from .utils import DefinitionId, DependencyWalk
 
 
 class _ReuseVerdict(NamedTuple):
@@ -38,12 +38,12 @@ def _find_consecutive_values(
     var_nodes: Iterable[Variable],
 ) -> Iterable[tuple[Variable, Variable]]:
     """Yield consecutive (prev, next) value-version pairs of the same variable definition."""
-    var_name_to_vars: dict[tuple[str, int], set[Variable]] = defaultdict(set)
+    var_name_to_vars: dict[DefinitionId, set[Variable]] = defaultdict(set)
     for node in var_nodes:
         if node.scope_level == EnvironmentType.UNDEFINED.value:
             # Ignore undefined variables.
             continue
-        var_name_to_vars[(node.name, node.version)].add(node)
+        var_name_to_vars[get_definition_id(node)].add(node)
 
     for nodes in var_name_to_vars.values():
         assert len({node.value_version for node in nodes}) == len(nodes), (
