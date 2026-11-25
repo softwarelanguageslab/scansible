@@ -144,6 +144,74 @@ def test_register_references_shadowed(tmp_path: Path) -> None:
     assert _shadowing(run_all_checks(ctx)) == []
 
 
+def test_register_loop_references_shadowed(tmp_path: Path) -> None:
+    pb_path = tmp_path / "pb.yml"
+    write_yaml(
+        """
+            - hosts: localhost
+              vars:
+                abc: [1, 2]
+              tasks:
+                - debug: msg={{ abc }}
+                - command: echo {{ item }}
+                  loop: '{{ abc }}'
+                  register: abc
+                - debug: msg={{ abc }}
+        """,
+        pb_path,
+    )
+    ctx = build_graph(pb_path)
+
+    assert _shadowing(run_all_checks(ctx)) == []
+
+
+def test_register_condition_references_shadowed(tmp_path: Path) -> None:
+    pb_path = tmp_path / "pb.yml"
+    write_yaml(
+        """
+            - hosts: localhost
+              vars:
+                abc: 123
+              tasks:
+                - debug: msg={{ abc }}
+                - command: echo hello
+                  when: abc == 123
+                  register: abc
+                - debug: msg={{ abc }}
+        """,
+        pb_path,
+    )
+    ctx = build_graph(pb_path)
+
+    assert _shadowing(run_all_checks(ctx)) == []
+
+
+def test_register_unrelated_loop_and_condition(tmp_path: Path) -> None:
+    pb_path = tmp_path / "pb.yml"
+    write_yaml(
+        """
+            - hosts: localhost
+              vars:
+                abc: 123
+                items_list: [1, 2]
+                flag: true
+              tasks:
+                - debug: msg={{ abc }}
+                - command: echo {{ item }}
+                  loop: '{{ items_list }}'
+                  when: flag
+                  register: abc
+                - debug: msg={{ abc }}
+        """,
+        pb_path,
+    )
+    ctx = build_graph(pb_path)
+
+    assert [r[1] for r in _shadowing(run_all_checks(ctx))] == [
+        "Variable `abc@1` unconditionally shadows a previous definition"
+    ]
+
+
 def test_condition_references_shadowed(tmp_path: Path) -> None:
     pb_path = tmp_path / "pb.yml"
     write_yaml(

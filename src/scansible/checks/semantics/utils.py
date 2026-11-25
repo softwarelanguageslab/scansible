@@ -10,6 +10,7 @@ from scansible.pdg.representation import (
     Graph,
     IntermediateValue,
     Literal,
+    Loop,
     Task,
     Use,
     Variable,
@@ -163,14 +164,22 @@ def is_pure_expr(graph: Graph, expr: Expression) -> bool:
 
 
 def get_register_all_used_variables(graph: Graph, var: Variable) -> list[Variable]:
-    """Like above, but for variables defined through register."""
+    """Like above, but for variables defined through register.
+
+    Includes the task's `loop` and `when` expressions, since both are evaluated before
+    the registered variable is (re)defined.
+    """
     def_nodes = graph.get_predecessors(var, node_type=ControlNode, edge_type=Def)
     usages: list[Variable] = []
 
     for def_node in def_nodes:
-        used_ivs = graph.get_predecessors(
-            def_node, node_type=IntermediateValue, edge_type=Use
-        )
+        used_ivs = [
+            iv
+            for edge_type in (Use, Loop, When)
+            for iv in graph.get_predecessors(
+                def_node, node_type=IntermediateValue, edge_type=edge_type
+            )
+        ]
         for used_iv in used_ivs:
             expr = get_def_expression(graph, used_iv)
             assert expr is not None
