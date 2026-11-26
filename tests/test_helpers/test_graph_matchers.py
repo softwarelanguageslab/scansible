@@ -3,10 +3,6 @@
 from __future__ import annotations
 
 import pytest
-from graph_matchers import (  # pyright: ignore[reportImplicitRelativeImport]
-    assert_graphs_match,
-    create_graph,
-)
 
 from scansible.pdg import (
     DEF,
@@ -19,6 +15,7 @@ from scansible.pdg import (
     Task,
     Variable,
 )
+from tests.graph_matchers import assert_graphs_match, create_graph
 
 
 def describe_assert_graphs_match() -> None:

@@ -5,17 +5,10 @@ from __future__ import annotations
 from pathlib import Path
 from textwrap import dedent
 
-from _constants import (  # pyright: ignore[reportImplicitRelativeImport]
-    BROKEN_TASKS,
-    DEFAULTS,
-    HANDLERS,
-    META,
-    ROLE_VARS,
-    TASKS,
-)
-
 from scansible.ast import ExtractionContext, Role
 from scansible.utils import ProjectPath
+
+from .._constants import BROKEN_TASKS, DEFAULTS, HANDLERS, META, ROLE_VARS, TASKS
 
 
 def describe_extracting_roles():

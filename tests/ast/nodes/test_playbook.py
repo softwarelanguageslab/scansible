@@ -6,7 +6,6 @@ from pathlib import Path
 from textwrap import dedent
 
 import pytest
-from _utils import parse_yaml_dict  # pyright: ignore[reportImplicitRelativeImport]
 from pydantic import ValidationError
 
 from scansible.ast import (
@@ -21,6 +20,8 @@ from scansible.ast import (
 from scansible.ast.nodes.expression import Condition
 from scansible.ast.nodes.playbook import ImportPlaybook, PlayRoleRequirement
 from scansible.utils import ProjectPath
+
+from .._utils import parse_yaml_dict
 
 
 def describe_extracting_plays():

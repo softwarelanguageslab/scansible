@@ -5,7 +5,6 @@ from __future__ import annotations
 from datetime import UTC, date, datetime
 
 import pytest
-from _utils import parse_yaml_dict  # pyright: ignore[reportImplicitRelativeImport]
 from jinja2 import nodes as j2_nodes
 from pydantic import TypeAdapter, ValidationError
 
@@ -26,6 +25,8 @@ from scansible.ast.nodes.expression import (
     StrLiteral,
 )
 from scansible.utils import LineColumn, Location
+
+from .._utils import parse_yaml_dict
 
 
 def describe_expression():

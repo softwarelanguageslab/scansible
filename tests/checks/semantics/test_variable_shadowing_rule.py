@@ -2,18 +2,12 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from semantics_helpers import (  # pyright: ignore[reportImplicitRelativeImport]
-    build_graph,
-    run_all_checks,
-    write_yaml,
-)
+from ._utils import build_graph, run_all_checks, write_yaml
 
 if TYPE_CHECKING:
     from pathlib import Path
 
-    from semantics_helpers import (  # pyright: ignore[reportImplicitRelativeImport]
-        StringifiedResult,
-    )
+    from ._utils import StringifiedResult
 
 
 def _shadowing(results: list[StringifiedResult]) -> list[StringifiedResult]:

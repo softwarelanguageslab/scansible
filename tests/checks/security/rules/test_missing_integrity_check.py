@@ -4,17 +4,11 @@ from typing import TYPE_CHECKING
 
 from functools import partial
 
-from security_helpers import (  # pyright: ignore[reportImplicitRelativeImport]
-    make_result,
-    run_all_checks,
-    stringify,
-    temp_import_pb,
-    write_pb,
-)
-
 from scansible.checks.security.rules.missing_integrity_check import (
     MissingIntegrityCheckRule,
 )
+
+from .._utils import make_result, run_all_checks, stringify, temp_import_pb, write_pb
 
 if TYPE_CHECKING:
     from pathlib import Path

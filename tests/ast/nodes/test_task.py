@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import pytest
-from _utils import parse_yaml_dict  # pyright: ignore[reportImplicitRelativeImport]
 from pydantic import ValidationError
 
 from scansible.ast import ExtractionContext, Handler, Task
@@ -14,6 +13,8 @@ from scansible.ast.nodes.expression import (
     StrLiteral,
 )
 from scansible.utils import LineColumn, Location
+
+from .._utils import parse_yaml_dict
 
 
 def describe_extracting_tasks():

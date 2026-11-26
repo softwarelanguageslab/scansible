@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import pytest
-from _utils import parse_yaml_dict  # pyright: ignore[reportImplicitRelativeImport]
 from pydantic import Field, ValidationError
 
 from scansible.ast.nodes.base import ASTNode
 from scansible.cst import YamlMap
 from scansible.utils import Location
+
+from .._utils import parse_yaml_dict
 
 
 class _Node(ASTNode, frozen=True):

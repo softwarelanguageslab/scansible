@@ -5,15 +5,9 @@ from __future__ import annotations
 from pathlib import Path
 from textwrap import dedent
 
-from _constants import (  # pyright: ignore[reportImplicitRelativeImport]
-    DEFAULTS,
-    HANDLERS,
-    META,
-    ROLE_VARS,
-    TASKS,
-)
-
 from scansible.ast import Play, Playbook, Role, extract_playbook, extract_role
+
+from ._constants import DEFAULTS, HANDLERS, META, ROLE_VARS, TASKS
 
 
 def describe_extracting_playbook():

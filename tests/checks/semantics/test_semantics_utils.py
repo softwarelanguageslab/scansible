@@ -3,11 +3,6 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from semantics_helpers import (  # pyright: ignore[reportImplicitRelativeImport]
-    build_graph,
-    write_yaml,
-)
-
 from scansible.checks.semantics import utils
 from scansible.checks.semantics.utils import (
     get_all_used_definitions,
@@ -29,6 +24,8 @@ from scansible.pdg.representation import (
     Task,
     Variable,
 )
+
+from ._utils import build_graph, write_yaml
 
 if TYPE_CHECKING:
     from collections.abc import Iterable

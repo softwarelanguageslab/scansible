@@ -8,10 +8,6 @@ from collections.abc import Callable
 from pathlib import Path
 
 import pytest
-from graph_matchers import (  # pyright: ignore[reportImplicitRelativeImport]
-    assert_graphs_match,
-    create_graph,
-)
 
 from scansible import ast
 from scansible.pdg import (
@@ -31,6 +27,7 @@ from scansible.pdg.builder.semantics import (
     VariableManager,
 )
 from scansible.pdg.representation import Composition
+from tests.graph_matchers import assert_graphs_match, create_graph
 
 if TYPE_CHECKING:
     from pytest_mock import MockerFixture

@@ -5,15 +5,10 @@ from typing import TYPE_CHECKING
 from functools import partial
 
 import pytest
-from security_helpers import (  # pyright: ignore[reportImplicitRelativeImport]
-    make_result,
-    run_all_checks,
-    stringify,
-    temp_import_pb,
-    write_pb,
-)
 
 from scansible.checks.security.rules.hardcoded_secret import HardcodedSecretRule
+
+from .._utils import make_result, run_all_checks, stringify, temp_import_pb, write_pb
 
 if TYPE_CHECKING:
     from pathlib import Path

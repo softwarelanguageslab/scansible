@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 import pytest
-from _utils import parse_yaml_dict  # pyright: ignore[reportImplicitRelativeImport]
 from pydantic import ValidationError
 
 from scansible.ast import Block, ExtractionContext, Task
 from scansible.ast.nodes.expression import BoolLiteral, Condition
+
+from .._utils import parse_yaml_dict
 
 
 def describe_extracting_blocks():

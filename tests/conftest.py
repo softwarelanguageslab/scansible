@@ -5,8 +5,9 @@ from typing import TYPE_CHECKING
 import sys
 
 import pytest
-from graph_matchers import create_graph  # pyright: ignore[reportImplicitRelativeImport]
 from loguru import logger
+
+from tests.graph_matchers import create_graph
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
