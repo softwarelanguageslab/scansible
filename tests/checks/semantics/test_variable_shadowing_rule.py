@@ -52,6 +52,62 @@ def test_unconditional(tmp_path: Path) -> None:
     ]
 
 
+def test_earlier_definition_takes_precedence(tmp_path: Path) -> None:
+    # Role params beat set_fact, so the earlier definition shadows the later one.
+    tasks_dir = tmp_path / "roles" / "r" / "tasks"
+    tasks_dir.mkdir(parents=True)
+    write_yaml(
+        """
+            - debug: msg={{ abc }}
+            - set_fact:
+                abc: 2
+            - debug: msg={{ abc }}
+        """,
+        tasks_dir / "main.yml",
+    )
+    pb_path = tmp_path / "pb.yml"
+    write_yaml(
+        """
+            - hosts: localhost
+              roles:
+                - role: r
+                  abc: 1
+        """,
+        pb_path,
+    )
+    ctx = build_graph(pb_path)
+
+    assert _shadowing(run_all_checks(ctx)) == [
+        (
+            "SEM004",
+            "Variable `abc@0` unconditionally shadows a previous definition",
+            "pb.yml:5:19",
+            "tasks/main.yml:4:17\n\tvia pb.yml:4:25",
+        )
+    ]
+
+
+def test_unused_shadowed_definition(tmp_path: Path) -> None:
+    pb_path = tmp_path / "pb.yml"
+    # `abc@0` is never dereferenced, so it has no node to report a shadowing against.
+    # This should be reported, see the FIXME in `_find_shadowing_pairs`.
+    write_yaml(
+        """
+            - hosts: localhost
+              vars:
+                abc: 1
+              tasks:
+                - set_fact:
+                    abc: 2
+                - debug: msg={{ abc }}
+        """,
+        pb_path,
+    )
+    ctx = build_graph(pb_path)
+
+    assert _shadowing(run_all_checks(ctx)) == []
+
+
 def test_shadowing_undefined(tmp_path: Path) -> None:
     pb_path = tmp_path / "pb.yml"
     # The first use of `abc` is undefined; it shares version 0 with the first definition,

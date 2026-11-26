@@ -8,7 +8,7 @@ from semantics_helpers import (  # pyright: ignore[reportImplicitRelativeImport]
     write_yaml,
 )
 
-from scansible.checks.semantics.utils import get_register_all_used_variables
+from scansible.checks.semantics.utils import get_register_used_definitions
 from scansible.pdg.representation import Variable
 
 if TYPE_CHECKING:
@@ -23,12 +23,10 @@ def _register_uses(tmp_path: Path, content: str) -> list[tuple[str, int]]:
         n for n in graph.nodes if isinstance(n, Variable) and n.name == "res"
     ]
 
-    return sorted(
-        (v.name, v.version) for v in get_register_all_used_variables(graph, registered)
-    )
+    return sorted(get_register_used_definitions(graph, registered))
 
 
-def describe_get_register_all_used_variables() -> None:
+def describe_get_register_used_definitions() -> None:
     def no_references(tmp_path: Path) -> None:
         uses = _register_uses(
             tmp_path,

@@ -2,19 +2,18 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, final, override
 
-from collections import defaultdict
-
 from scansible.pdg.builder.semantics import EnvironmentType
 from scansible.pdg.representation import Graph, Variable
 
 from ..base import Finding
 from .base import TraversalRule
 from .utils import (
-    get_all_used_variables,
+    DefinitionId,
+    get_all_used_definitions,
     get_condition_used_definitions,
     get_def_expression,
     get_definition_id,
-    get_register_all_used_variables,
+    get_register_used_definitions,
 )
 
 if TYPE_CHECKING:
@@ -23,41 +22,31 @@ if TYPE_CHECKING:
 
 def _find_shadowing_pairs(
     var_nodes: Iterable[Variable],
-) -> Iterable[tuple[str, list[Variable], list[Variable]]]:
-    """Return pairs of shadowed and shadowing variable values, alongside the variable name."""
-    var_name_to_vars: dict[str, dict[int, list[Variable]]] = defaultdict(
-        lambda: defaultdict(list)
-    )
+) -> Iterable[tuple[Variable, Variable]]:
+    """Return (shadowing, shadowed) pairs of definitions, each represented by its first value."""
+    definitions: dict[DefinitionId, Variable] = {}
     for node in var_nodes:
-        var_value_list = var_name_to_vars[node.name][node.version]
-        var_name_to_vars[node.name][node.version] = sorted(
-            [*var_value_list, node], key=lambda v: v.value_version
-        )
+        def_id = get_definition_id(node)
+        current = definitions.get(def_id)
+        if current is None or node.value_version < current.value_version:
+            definitions[def_id] = node
 
-    for name, nodes in var_name_to_vars.items():
-        # If there are no redefinitions, there's nothing to compare
-        if len(nodes) <= 1:
+    for (name, _), next_ in definitions.items():
+        # Find the definition that was visible before this one, if any.
+        # Not necessarily the one it's shadowed by, that depends on their precendence.
+        if next_.prior_version is None:
+            continue
+        prior = definitions.get((name, next_.prior_version))
+        if prior is None:
+            # FIXME: Lazily-evaluated definitions only get a node when dereferenced, so
+            # a definition that's shadowed before it's ever used is missed here, even
+            # though that's the clearest case of unconditional shadowing.
             continue
 
-        nodes_sorted = sorted(nodes.items(), key=lambda n: n[0])
-        for _, vals_next_lst in nodes_sorted:
-            next_ = vals_next_lst[0]
-
-            # Find the definition that was visible before this one, if any.
-            # Not necessarily the one it's shadowed by, that depends on their precendence.
-            vals_prior_lst = (
-                nodes.get(next_.prior_version)
-                if next_.prior_version is not None
-                else None
-            )
-            if vals_prior_lst is None:
-                continue
-
-            prior = vals_prior_lst[0]
-            if prior.scope_level > next_.scope_level:
-                yield name, vals_prior_lst, vals_next_lst
-            else:
-                yield name, vals_next_lst, vals_prior_lst
+        if prior.scope_level > next_.scope_level:
+            yield prior, next_
+        else:
+            yield next_, prior
 
 
 @final
@@ -75,47 +64,37 @@ class VariableShadowingRule(TraversalRule):
     @override
     def detect(self, graph: Graph) -> list[Finding]:
         results: list[Finding] = []
-        for name, shadowing, shadowed in _find_shadowing_pairs(
-            graph.get_nodes(Variable)
-        ):
-            results.extend(self._check(graph, name, shadowing, shadowed))
+        for shadowing, shadowed in _find_shadowing_pairs(graph.get_nodes(Variable)):
+            results.extend(self._check(graph, shadowing, shadowed))
         return results
 
     def _check(
-        self,
-        graph: Graph,
-        name: str,
-        shadowing_lst: list[Variable],
-        shadowed_lst: list[Variable],
+        self, graph: Graph, shadowing: Variable, shadowed: Variable
     ) -> Iterable[Finding]:
-        shadowing = shadowing_lst[0]
-        shadowed = shadowed_lst[0]
-
         if shadowed.scope_level == EnvironmentType.UNDEFINED.value:
             # Cannot shadow an undefined variable.
             return
 
-        vals_shadowed = set(shadowed_lst)
+        shadowed_id = get_definition_id(shadowed)
         shadowing_expr = get_def_expression(graph, shadowing)
 
+        # If the shadowed definition is used in the shadowing one's initialiser, the
+        # shadowing isn't unconditional.
+        initialiser_uses: set[DefinitionId] = set()
         if shadowing_expr is not None:
-            # Check whether the shadowed definition is used in the shadowing one's
-            # initialiser. If it is, the shadowing isn't unconditional
-            uses = get_all_used_variables(graph, shadowing_expr)
-            if vals_shadowed & set(uses):
-                return
+            initialiser_uses = get_all_used_definitions(graph, shadowing_expr)
         elif shadowing.scope_level == EnvironmentType.SET_FACTS_REGISTERED.value:
             # For variables defined through register, we instead check all
             # variables used in the task evaluation
-            uses = get_register_all_used_variables(graph, shadowing)
-            if vals_shadowed & set(uses):
-                return
+            initialiser_uses = get_register_used_definitions(graph, shadowing)
+        if shadowed_id in initialiser_uses:
+            return
 
         all_cond_uses_shadowed = get_condition_used_definitions(graph, shadowed)
         all_cond_uses_shadowing = get_condition_used_definitions(graph, shadowing)
 
         # Perhaps the shadowed definition shows up in the shadowing one's condition?
-        if get_definition_id(shadowed) in all_cond_uses_shadowing:
+        if shadowed_id in all_cond_uses_shadowing:
             return
 
         # Last resort: If the shadowed definition is conditional, check whether they
@@ -123,10 +102,10 @@ class VariableShadowingRule(TraversalRule):
         if all_cond_uses_shadowed & all_cond_uses_shadowing:
             return
 
-        summary = f"Variable `{name}@{shadowing.version}` unconditionally shadows a previous definition"
+        summary = f"Variable `{shadowing.name}@{shadowing.version}` unconditionally shadows a previous definition"
         explanation = (
             f"Neither its initialiser nor its conditions reference "
-            f"`{name}@{shadowed.version}`, and both are defined under unrelated conditions."
+            f"`{shadowed.name}@{shadowed.version}`, and both are defined under unrelated conditions."
         )
 
         yield Finding(

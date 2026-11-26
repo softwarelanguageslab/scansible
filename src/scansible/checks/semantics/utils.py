@@ -103,9 +103,9 @@ def get_definition_id(v: Variable) -> DefinitionId:
 def get_condition_used_definitions(graph: Graph, v: Variable) -> set[DefinitionId]:
     """Return the definitions of all variables used in `v`'s conditions."""
     return {
-        get_definition_id(used)
+        used
         for cond in get_def_conditions(graph, v)
-        for used in get_all_used_variables(graph, cond)
+        for used in get_all_used_definitions(graph, cond)
     }
 
 
@@ -120,21 +120,15 @@ def get_used_variables(graph: Graph, expr: Expression) -> list[Variable]:
     return usages_cleaned
 
 
-def get_all_used_variables(graph: Graph, expr: Expression) -> list[Variable]:
-    """Like above, but include transitive usages."""
-    direct_usages = get_used_variables(graph, expr)
-    indirect_expressions = [
-        trans_expr
-        for du in direct_usages
-        if (trans_expr := get_def_expression(graph, du)) is not None
-    ]
-
-    indirect_usages = [
-        trans_usage
-        for trans_expr in indirect_expressions
-        for trans_usage in get_all_used_variables(graph, trans_expr)
-    ]
-    return direct_usages + indirect_usages
+def get_all_used_definitions(graph: Graph, expr: Expression) -> set[DefinitionId]:
+    """Return the definitions of all variables used in `expr`, including transitively."""
+    used: set[DefinitionId] = set()
+    for v in get_used_variables(graph, expr):
+        used.add(get_definition_id(v))
+        trans_expr = get_def_expression(graph, v)
+        if trans_expr is not None:
+            used |= get_all_used_definitions(graph, trans_expr)
+    return used
 
 
 def is_pure_expr(graph: Graph, expr: Expression) -> bool:
@@ -163,14 +157,14 @@ def is_pure_expr(graph: Graph, expr: Expression) -> bool:
     return all(is_pure_expr(graph, d) for d in used_exprs)
 
 
-def get_register_all_used_variables(graph: Graph, var: Variable) -> list[Variable]:
-    """Like above, but for variables defined through register.
+def get_register_used_definitions(graph: Graph, var: Variable) -> set[DefinitionId]:
+    """Return the definitions of variables directly used by the task registering `var`.
 
     Includes the task's `loop` and `when` expressions, since both are evaluated before
     the registered variable is (re)defined.
     """
     def_nodes = graph.get_predecessors(var, node_type=ControlNode, edge_type=Def)
-    usages: list[Variable] = []
+    used: set[DefinitionId] = set()
 
     for def_node in def_nodes:
         used_ivs = [
@@ -183,9 +177,9 @@ def get_register_all_used_variables(graph: Graph, var: Variable) -> list[Variabl
         for used_iv in used_ivs:
             expr = get_def_expression(graph, used_iv)
             assert expr is not None
-            usages.extend(get_used_variables(graph, expr))
+            used.update(get_definition_id(v) for v in get_used_variables(graph, expr))
 
-    return usages
+    return used
 
 
 class DependencyWalk(NamedTuple):
