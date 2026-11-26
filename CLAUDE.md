@@ -108,7 +108,8 @@ than this codebase's actual style — match the existing terseness rather than e
 **Commit messages** — Conventional Commits: `type(scope): imperative lowercase description, no
 trailing period`. Scope is the module name (`pdg`, `ast`, `checks`, `sca`, `semantics`, ...) and
 is omitted for cross-cutting changes. Breaking changes use a `!` suffix, e.g.
-`refactor(pdg)!: simplify data flow extraction`.
+`refactor(pdg)!: simplify data flow extraction`. Keep commit messages short (one line summary unless critical decisions need to be motivated),
+do not add co-author details.
 
 **Type hints** — full coverage expected throughout, enforced by tooling rather than left to
 convention.
