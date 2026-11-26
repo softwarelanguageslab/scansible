@@ -630,10 +630,10 @@ class Graph:
         edges = self._graph.out_edges(node.node_id)
 
         if edge_type is None:
-            edges_and_nodes = [(edge, succ) for succ, _, edge in edges]
+            edges_and_nodes = [(edge, succ) for _, succ, edge in edges]
         else:
             edges_and_nodes = [
-                (edge, succ) for succ, _, edge in edges if isinstance(edge, edge_type)
+                (edge, succ) for _, succ, edge in edges if isinstance(edge, edge_type)
             ]
 
         return [
