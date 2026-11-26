@@ -158,7 +158,7 @@ def is_pure_expr(graph: Graph, expr: Expression) -> bool:
 
 
 def get_register_used_definitions(graph: Graph, var: Variable) -> set[DefinitionId]:
-    """Return the definitions of variables directly used by the task registering `var`.
+    """Return the definitions of all variables used by the task registering `var`.
 
     Includes the task's `loop` and `when` expressions, since both are evaluated before
     the registered variable is (re)defined.
@@ -177,7 +177,7 @@ def get_register_used_definitions(graph: Graph, var: Variable) -> set[Definition
         for used_iv in used_ivs:
             expr = get_def_expression(graph, used_iv)
             assert expr is not None
-            used.update(get_definition_id(v) for v in get_used_variables(graph, expr))
+            used |= get_all_used_definitions(graph, expr)
 
     return used
 

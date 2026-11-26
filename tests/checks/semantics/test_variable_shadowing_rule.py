@@ -200,6 +200,27 @@ def test_register_references_shadowed(tmp_path: Path) -> None:
     assert _shadowing(run_all_checks(ctx)) == []
 
 
+def test_register_transitively_references_shadowed(tmp_path: Path) -> None:
+    pb_path = tmp_path / "pb.yml"
+    write_yaml(
+        """
+            - hosts: localhost
+              vars:
+                abc: 123
+                msg: 'value {{ abc }}'
+              tasks:
+                - debug: msg={{ abc }}
+                - command: echo {{ msg }}
+                  register: abc
+                - debug: msg={{ abc }}
+        """,
+        pb_path,
+    )
+    ctx = build_graph(pb_path)
+
+    assert _shadowing(run_all_checks(ctx)) == []
+
+
 def test_register_loop_references_shadowed(tmp_path: Path) -> None:
     pb_path = tmp_path / "pb.yml"
     write_yaml(

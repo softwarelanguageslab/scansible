@@ -74,8 +74,7 @@ def describe_get_register_used_definitions() -> None:
 
         assert uses == [("a", 0), ("b", 0)]
 
-    def only_direct_references(tmp_path: Path) -> None:
-        # `a` is only reachable through `b`'s initialiser, which isn't followed.
+    def includes_transitive_references(tmp_path: Path) -> None:
         uses = _register_uses(
             tmp_path,
             """
@@ -89,7 +88,7 @@ def describe_get_register_used_definitions() -> None:
             """,
         )
 
-        assert uses == [("b", 0)]
+        assert uses == [("a", 0), ("b", 0)]
 
     def includes_loop_variable_in_arguments(tmp_path: Path) -> None:
         uses = _register_uses(
