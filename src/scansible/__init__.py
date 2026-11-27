@@ -304,11 +304,6 @@ def extract_dependencies(input_project: Path, output_file: Path) -> None:
     multiple=True,
     help='Additional search paths to find role dependencies. Can be specified as environment variable "ROLE_SEARCH_PATH" (multiple paths can be separated with ":"). Provided directories are prepended to Ansible defaults.',
 )
-@click.option(
-    "--transitive-cfg/--no-transitive-cfg",
-    default=False,
-    help="Whether to construct a transitive closure over the CFG.",
-)
 def bulk_build(
     input_file: TextIO,
     repo_dir: Path,
