@@ -37,7 +37,9 @@ class CommonDirectives(BaseModel, frozen=True):
     remote_user: StrLiteral | None = None
 
     #: Variables defined on the entity.
-    vars: MapLiteral[Identifier, AnyExpression] = Field(default_factory=MapLiteral)
+    vars: MapLiteral[Identifier, AnyExpression] = Field(
+        default_factory=MapLiteral[Identifier, AnyExpression]
+    )
 
     #: Specify default arguments to modules in this entity.
     module_defaults: SeqLiteral[

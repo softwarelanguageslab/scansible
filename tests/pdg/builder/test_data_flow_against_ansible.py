@@ -439,7 +439,6 @@ def test_inferred_dataflow_matches_actual(playbooks: list[PlaybookFile]) -> None
             graph = _parse_graph(playbook_dir / "roles" / "test")
         except RecursionError:
             _ = assume(False)  # noqa: FBT003
-            return
 
         try:
             actual_dataflow = _observe_dataflow(playbook_dir)
@@ -448,7 +447,6 @@ def test_inferred_dataflow_matches_actual(playbooks: list[PlaybookFile]) -> None
             # cyclic variable references), so there is nothing meaningful to compare it
             # against.
             _ = assume(False)  # noqa: FBT003
-            return
 
         try:
             inferred_dataflow = _infer_dataflow(graph)

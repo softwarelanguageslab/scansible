@@ -24,7 +24,7 @@ class VariableFile(ASTFile, frozen=True):
     #: variable names in variable files are not validated as identifiers, and Ansible accepts any scalar value as the
     #: variable name.
     variables: MapLiteral[ScalarLiteral, AnyExpression] = Field(
-        default_factory=MapLiteral
+        default_factory=MapLiteral[ScalarLiteral, AnyExpression]
     )
 
     @classmethod

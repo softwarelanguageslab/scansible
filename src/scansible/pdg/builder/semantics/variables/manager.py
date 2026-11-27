@@ -5,9 +5,7 @@ from typing import TYPE_CHECKING, cast, final
 from collections import defaultdict
 from contextlib import contextmanager
 
-from ansible.module_utils.facts.system.distribution import (  # pyright: ignore[reportMissingTypeStubs]
-    Distribution,
-)
+from ansible.module_utils.facts.system.distribution import Distribution  # pyright: ignore[reportMissingTypeStubs]
 from loguru import logger
 
 from scansible import ast

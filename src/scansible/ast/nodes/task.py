@@ -11,10 +11,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Annotated, Any, ClassVar, Self, cast, override
 
 from ansible.errors import AnsibleParserError  # pyright: ignore[reportMissingTypeStubs]
-from ansible.parsing.splitter import (  # pyright: ignore[reportMissingTypeStubs]
-    parse_kv,
-    split_args,
-)
+from ansible.parsing.splitter import parse_kv, split_args  # pyright: ignore[reportMissingTypeStubs]
 from pydantic import Discriminator, Field, Tag, field_validator, model_validator
 
 from scansible.cst import YamlMap, YamlScalar, YamlStr, YamlValue, parse_file

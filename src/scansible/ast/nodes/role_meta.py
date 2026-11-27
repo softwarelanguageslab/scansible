@@ -71,7 +71,9 @@ class RoleRequirement(ASTNode, CommonDirectives, frozen=True):
     role: StrLiteral
 
     #: The role include parameters.
-    params: MapLiteral[StrLiteral, AnyExpression] = Field(default_factory=MapLiteral)
+    params: MapLiteral[StrLiteral, AnyExpression] = Field(
+        default_factory=MapLiteral[StrLiteral, AnyExpression]
+    )
 
     #: Delegate execution to another host.
     delegate_to: StrLiteral | None = None
