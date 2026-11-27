@@ -119,3 +119,41 @@ def test_eager_impure_dependency_reused(tmp_path: Path) -> None:
     # abc is set_fact'ed (eager) so its value-version stays constant across
     # reuses even though it's impure; y's own reuse must not be flagged.
     assert not results
+
+
+def test_lazy_impure_dependency_reused(tmp_path: Path) -> None:
+    pb_path = tmp_path / "pb.yml"
+    write_yaml(
+        """
+            - hosts: localhost
+              vars:
+                x: '{{ 9999 | random }}'
+                y: '{{ x }}'
+              tasks:
+                - debug:
+                    msg: '{{ y }}'
+                - debug:
+                    msg: '{{ y }} again'
+        """,
+        pb_path,
+    )
+    ctx = build_graph(pb_path)
+
+    results = run_all_checks(ctx)
+
+    # y's initialiser is pure, but it lazily re-evaluates the impure x; the hint
+    # points at x's defining expression.
+    assert results == [
+        (
+            "SEM001",
+            "Potentially unsafe reuse of variable `x@0` due to an impure expression",
+            "pb.yml:4:17",
+            "pb.yml:4:20",
+        ),
+        (
+            "SEM001",
+            "Potentially unsafe reuse of variable `y@0` due to an impure expression",
+            "pb.yml:5:17",
+            "pb.yml:4:20",
+        ),
+    ]
