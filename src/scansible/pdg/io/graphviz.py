@@ -56,8 +56,15 @@ def dump_node(n: rep.Node, dot: gv.Digraph) -> None:
     dot.node(str(node_id), label=label, **(default_attrs | attrs))  # pyright: ignore[reportUnknownMemberType]
 
 
-def dump_edge(e: rep.Edge, source: rep.Node, target: rep.Node, dot: gv.Digraph) -> None:
-    if isinstance(e, rep.Order) and e.transitive:
+def dump_edge(
+    e: rep.Edge,
+    source: rep.Node,
+    target: rep.Node,
+    dot: gv.Digraph,
+    *,
+    include_transitive: bool = False,
+) -> None:
+    if isinstance(e, rep.Order) and e.transitive and not include_transitive:
         return
 
     source_id = str(source.node_id)
@@ -87,13 +94,13 @@ def dump_edge(e: rep.Edge, source: rep.Node, target: rep.Node, dot: gv.Digraph) 
         dot.edge(source_id, target_id, label=edge_label)  # pyright: ignore[reportUnknownMemberType]
 
 
-def dump_graph(g: rep.Graph) -> gv.Digraph:
+def dump_graph(g: rep.Graph, *, include_transitive: bool = False) -> gv.Digraph:
     dot = gv.Digraph()
     dot.attr("node", fontname="Courier")  # pyright: ignore[reportUnknownMemberType]
 
     for n in g.nodes:
         dump_node(n, dot)
     for src, target, edge in g.edges:
-        dump_edge(edge, src, target, dot)
+        dump_edge(edge, src, target, dot, include_transitive=include_transitive)
 
     return dot
