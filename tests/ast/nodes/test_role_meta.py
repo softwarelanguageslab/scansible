@@ -151,6 +151,31 @@ def describe_extracting_metadata_file():
             assert len(result.metablock.dependencies) == 1
             assert result.metablock.dependencies[0].role == "testrole"
 
+        @pytest.mark.parametrize(
+            ("line", "expected_role"),
+            [
+                pytest.param("src,v1.0", "src", id="src,version"),
+                pytest.param("src,v1.0,custom", "custom", id="src,version,name"),
+            ],
+        )
+        def extracts_old_style_comma_separated_dependencies(
+            tmp_path: Path, line: str, expected_role: str
+        ):
+            _ = (tmp_path / "main.yml").write_text(f"dependencies:\n  - {line}\n")
+            ctx = ExtractionContext(lenient=False)
+
+            result = MetaFile.load(ProjectPath(tmp_path, "main.yml"), ctx)
+
+            [dep] = result.metablock.dependencies
+            assert dep.role == expected_role
+
+        def rejects_old_style_dependency_with_too_many_parts(tmp_path: Path):
+            _ = (tmp_path / "main.yml").write_text("dependencies:\n  - a,b,c,d\n")
+            ctx = ExtractionContext(lenient=False)
+
+            with pytest.raises(ValidationError, match="Invalid role line"):
+                _ = MetaFile.load(ProjectPath(tmp_path, "main.yml"), ctx)
+
         def extracts_simple_dict_dependencies_with_role_key(tmp_path: Path):
             yaml = """
                 dependencies:

@@ -419,6 +419,17 @@ def describe_extracting_import_playbook():
 
         assert result.import_playbook == "other.yml"
 
+    @pytest.mark.parametrize("collection", ["ansible.legacy", "ansible.builtin"])
+    def rejects_fqn_conflicting_with_plain_import_playbook(collection: str):
+        yaml = f"""
+            import_playbook: other.yml
+            {collection}.import_playbook: another.yml
+        """
+        ctx = ExtractionContext(lenient=False)
+
+        with pytest.raises(ValueError, match="Conflicting `import_playbook`"):
+            _ = ImportPlaybook.model_validate(parse_yaml_dict(yaml), context=ctx)
+
     def rejects_missing_action():
         yaml = """
             vars:

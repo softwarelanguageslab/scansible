@@ -506,6 +506,26 @@ def describe_parsing_action():
             _ = Task.model_validate(task)
 
 
+def describe_malformed_action_strings():
+    def rejects_malformed_action_string():
+        yaml = """
+            action: 'debug msg="unbalanced'
+        """
+        ctx = ExtractionContext(lenient=False)
+
+        with pytest.raises(ValueError, match="Malformed action string"):
+            _ = Task.model_validate(parse_yaml_dict(yaml), context=ctx)
+
+    def rejects_malformed_free_form_args():
+        yaml = """
+            debug: 'msg="unbalanced'
+        """
+        ctx = ExtractionContext(lenient=False)
+
+        with pytest.raises(ValueError, match="Malformed action args string"):
+            _ = Task.model_validate(parse_yaml_dict(yaml), context=ctx)
+
+
 def describe_normalization():
     def normalizes_none_when():
         # devops-cmp/ansible-nodejs/tasks/main.yml @ ce6141fb61f1573b705db7006683af59ea792978

@@ -116,6 +116,12 @@ def describe_condition():
 
             assert result.raw == "x is defined"
 
+        def accepts_conditions_only_parsable_when_wrapped():
+            # A bare `{%` is a syntax error on its own, but is fine inside a string literal once wrapped.
+            result = Condition.model_validate("x == '{%'")
+
+            assert result.raw == "x == '{%'"
+
         def wraps_the_condition_when_parsing():
             # The parsed template is the wrapped `{% if %}` tag's test expression,
             # not a plain "raw string as literal text" template.
@@ -218,6 +224,12 @@ def describe_literals():
 
         def coerces_plain_numbers():
             assert TypeAdapter(PercentLiteral).validate_python(50) == 50.0
+
+    def describe_percent_literal_invalid():
+        @pytest.mark.parametrize("value", ["abc", None, [50]])
+        def rejects_non_numeric_values(value: object):
+            with pytest.raises(ValidationError):
+                _ = TypeAdapter(PercentLiteral).validate_python(value)
 
     def describe_bool_literal():
         @pytest.mark.parametrize(

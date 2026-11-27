@@ -9,6 +9,7 @@ import math
 from pathlib import Path
 
 import pytest
+from loguru import logger
 from ruamel.yaml import YAMLError
 
 from scansible.cst import (
@@ -151,6 +152,17 @@ def describe_scalars():
             assert hash(result) == hash(expected)
             assert result.__location__.path == "test.yml"
 
+        def stringifies_like_a_python_bool():
+            result = load("key: yes")["key"]
+
+            assert str(result) == "True"
+
+        def compares_equal_to_other_yaml_bools():
+            data = load("a: yes\nb: true\nc: no")
+
+            assert data["a"] == data["b"]
+            assert data["a"] != data["c"]
+
         @pytest.mark.parametrize("yaml_value", ["y", "n", "Y", "N"])
         def does_not_resolve_bare_y_or_n(yaml_value: str):
             # Unlike the full YAML 1.1 spec, Ansible's parser (PyYAML's
@@ -289,6 +301,19 @@ def describe_collections():
         assert result["a"] is result["b"]
         assert result["b"].__location__.start == (1, 4)
         assert result["b"].__location__.end == (1, 13)
+
+
+def describe_duplicate_keys():
+    def keeps_first_value_and_warns():
+        messages: list[str] = []
+        handler_id = logger.add(lambda m: messages.append(str(m)), level="WARNING")
+        try:
+            result = load("key: first\nkey: second\n")
+        finally:
+            logger.remove(handler_id)
+
+        assert result["key"] == "first"
+        assert any("Duplicate key 'key'" in m for m in messages)
 
 
 def describe_parse_file():
