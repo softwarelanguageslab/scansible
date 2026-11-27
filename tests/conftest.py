@@ -2,11 +2,9 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-import sys
-
 import pytest
-from loguru import logger
 
+from scansible.console import configure_logging
 from tests.graph_matchers import create_graph
 
 if TYPE_CHECKING:
@@ -14,8 +12,7 @@ if TYPE_CHECKING:
 
     from scansible.pdg import Graph
 
-logger.remove()
-_ = logger.add(sys.stderr, format="{level} {message}", level="DEBUG")
+configure_logging("DEBUG")
 
 
 def pytest_addoption(parser: pytest.Parser) -> None:
