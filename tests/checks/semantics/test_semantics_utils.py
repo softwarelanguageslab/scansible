@@ -36,9 +36,9 @@ if TYPE_CHECKING:
     from scansible.pdg.representation import Graph
 
 
-def _graph(tmp_path: Path, content: str) -> Graph:
+def _graph(tmp_path: Path, source: str) -> Graph:
     pb_path = tmp_path / "pb.yml"
-    write_yaml(content, pb_path)
+    write_yaml(source, pb_path)
     return build_graph(pb_path).graph
 
 
@@ -62,8 +62,8 @@ def _ids(variables: Iterable[Variable]) -> list[tuple[str, int]]:
     return sorted(get_definition_id(v) for v in variables)
 
 
-def _register_uses(tmp_path: Path, content: str) -> list[tuple[str, int]]:
-    graph = _graph(tmp_path, content)
+def _register_uses(tmp_path: Path, source: str) -> list[tuple[str, int]]:
+    graph = _graph(tmp_path, source)
     return sorted(get_register_used_definitions(graph, _var(graph, "res")))
 
 

@@ -30,12 +30,12 @@ from scansible.cst.constructor import CustomYAML
 from scansible.utils import ProjectPath
 
 
-def load(text: str, file_name: str = "test.yml") -> Any:
+def load(source: str, file_name: str = "test.yml") -> Any:
     """Helper to parse a YAML string directly.
 
     Returning Any to avoid type checking warnings in the tests.
     """
-    return CustomYAML(file_name).load(io.StringIO(text))  # pyright: ignore[reportUnknownMemberType]
+    return CustomYAML(file_name).load(io.StringIO(source))  # pyright: ignore[reportUnknownMemberType]
 
 
 def describe_scalars():

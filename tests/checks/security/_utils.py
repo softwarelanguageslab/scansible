@@ -26,8 +26,8 @@ def temp_import_pb(path: Path) -> Generator[CheckContext]:
         yield CheckContext(graph=pdg_ctx.graph, db=graph_db)
 
 
-def write_pb(content: str, path: Path) -> None:
-    _ = path.write_text(content)
+def write_pb(source: str, path: Path) -> None:
+    _ = path.write_text(source)
 
 
 #: A `Finding`, but with each `NodeLocation` collapsed down to its

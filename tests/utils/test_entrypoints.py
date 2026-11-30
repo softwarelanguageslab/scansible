@@ -29,9 +29,9 @@ def make_role(path: Path, suffix: str = "yml") -> Path:
     return path
 
 
-def make_file(path: Path, content: str) -> Path:
+def make_file(path: Path, source: str) -> Path:
     path.parent.mkdir(parents=True, exist_ok=True)
-    _ = path.write_text(content)
+    _ = path.write_text(source)
     return path
 
 

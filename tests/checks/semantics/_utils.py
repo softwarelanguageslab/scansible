@@ -38,5 +38,5 @@ def build_graph(path: Path) -> BuildContext:
     return build_pdg(path, [])
 
 
-def write_yaml(content: str, path: Path) -> None:
-    _ = path.write_text(content)
+def write_yaml(source: str, path: Path) -> None:
+    _ = path.write_text(source)
