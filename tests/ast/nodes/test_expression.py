@@ -28,6 +28,12 @@ from scansible.utils import LineColumn, Location
 
 from .._utils import parse_yaml_dict
 
+VALID_TASK = """
+    name: hello world
+    file:
+        path: test.txt
+"""
+
 
 def describe_expression():
     def describe_valid():
@@ -225,8 +231,9 @@ def describe_literals():
         def coerces_plain_numbers():
             assert TypeAdapter(PercentLiteral).validate_python(50) == 50.0
 
-    def describe_percent_literal_invalid():
-        @pytest.mark.parametrize("value", ["abc", None, [50]])
+        @pytest.mark.parametrize(
+            "value", ["abc", None, [50]], ids=["string", "none", "list"]
+        )
         def rejects_non_numeric_values(value: object):
             with pytest.raises(ValidationError):
                 _ = TypeAdapter(PercentLiteral).validate_python(value)
@@ -310,16 +317,14 @@ def describe_literals():
 
             with pytest.raises(ValidationError):
                 _ = TypeAdapter(LenientSeqLiteral[int]).validate_python(
-                    [1, "nope", 3],
-                    context=ctx,  # pyright: ignore[reportArgumentType]
+                    [1, "nope", 3], context=ctx
                 )
 
         def drops_invalid_items_when_lenient():
             ctx = ExtractionContext(lenient=True)
 
             result = TypeAdapter(LenientSeqLiteral[int]).validate_python(
-                [1, "nope", 3],
-                context=ctx,  # pyright: ignore[reportArgumentType]
+                [1, "nope", 3], context=ctx
             )
 
             assert result == (1, 3)
@@ -327,12 +332,7 @@ def describe_literals():
             assert ctx.broken_tasks[0].raw == "nope"
 
         def validates_real_ast_node_items():
-            yaml = """
-                name: hello world
-                file:
-                    path: test.txt
-            """
-            valid_task = parse_yaml_dict(yaml)
+            valid_task = parse_yaml_dict(VALID_TASK)
 
             result = TypeAdapter(LenientSeqLiteral[Task]).validate_python([valid_task])
 
@@ -341,17 +341,11 @@ def describe_literals():
             assert result[0].action == "file"
 
         def drops_invalid_ast_node_items_when_lenient():
-            yaml = """
-                name: hello world
-                file:
-                    path: test.txt
-            """
-            valid_task = parse_yaml_dict(yaml)
+            valid_task = parse_yaml_dict(VALID_TASK)
             ctx = ExtractionContext(lenient=True)
 
             result = TypeAdapter(LenientSeqLiteral[Task]).validate_python(
-                [valid_task, "not a task"],
-                context=ctx,  # pyright: ignore[reportArgumentType]
+                [valid_task, "not a task"], context=ctx
             )
 
             assert len(result) == 1
@@ -374,7 +368,7 @@ def describe_literals():
 
     def describe_location_tracking():
         def tracks_locations_for_scalar_literals():
-            yaml = """
+            source = """
                 a: hello
                 b: 123
                 c: 4.00
@@ -382,7 +376,7 @@ def describe_literals():
                 e: 2026-01-01
                 f: 2026-01-02T03:04:05Z
             """
-            values = parse_yaml_dict(yaml)
+            values = parse_yaml_dict(source)
 
             a = TypeAdapter(StrLiteral).validate_python(values["a"])
             assert a == "hello"
@@ -421,7 +415,7 @@ def describe_literals():
             )
 
         def tracks_locations_for_composite_literals():
-            yaml = """
+            source = """
                 g:
                     - 123
                     - 456
@@ -429,7 +423,7 @@ def describe_literals():
                     x: 1
                     y: 2
             """
-            values = parse_yaml_dict(yaml)
+            values = parse_yaml_dict(source)
 
             g = TypeAdapter(SeqLiteral[IntLiteral]).validate_python(values["g"])
             assert g == (123, 456)

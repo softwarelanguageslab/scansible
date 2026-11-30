@@ -5,12 +5,15 @@ from typing import TYPE_CHECKING
 import pytest
 
 from scansible.console import configure_logging
+from tests._utils import write_project
 from tests.graph_matchers import create_graph
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
+    from pathlib import Path
 
     from scansible.pdg import Graph
+    from tests._utils import MakeProject, ProjectSpec
 
 configure_logging("DEBUG")
 
@@ -38,3 +41,11 @@ def g() -> Graph:
     g = create_graph({}, [])
     assert g.num_nodes == 0
     return g
+
+
+@pytest.fixture
+def make_project(tmp_path: Path) -> MakeProject:
+    def make(spec: ProjectSpec, *, default_path: str = "main.yml") -> Path:
+        return write_project(tmp_path, spec, default_path=default_path)
+
+    return make

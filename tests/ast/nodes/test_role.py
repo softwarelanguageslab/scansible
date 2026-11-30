@@ -2,27 +2,21 @@
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 from pathlib import Path
-from textwrap import dedent
 
-from scansible.ast import ExtractionContext, Role
-from scansible.utils import ProjectPath
+from scansible.ast import ExtractionContext
 
-from .._constants import BROKEN_TASKS, DEFAULTS, HANDLERS, META, ROLE_VARS, TASKS
+from .._constants import BROKEN_TASKS, FULL_ROLE, MINIMAL_ROLE
+
+if TYPE_CHECKING:
+    from .._utils import LoadRole
 
 
 def describe_extracting_roles():
-    def extracts_correct_roles(tmp_path: Path):
-        for dirname in ("meta", "tasks", "vars", "defaults", "handlers"):
-            (tmp_path / dirname).mkdir()
-        _ = (tmp_path / "meta" / "main.yml").write_text(META)
-        _ = (tmp_path / "tasks" / "main.yml").write_text(TASKS)
-        _ = (tmp_path / "defaults" / "main.yml").write_text(DEFAULTS)
-        _ = (tmp_path / "vars" / "main.yml").write_text(ROLE_VARS)
-        _ = (tmp_path / "handlers" / "main.yml").write_text(HANDLERS)
-        ctx = ExtractionContext(lenient=False)
-
-        result = Role.load(ProjectPath.from_root(tmp_path), ctx)
+    def extracts_correct_roles(load_role: LoadRole):
+        result = load_role(FULL_ROLE)
 
         assert result.path == Path()
         tf = result.main_tasks_file
@@ -55,14 +49,8 @@ def describe_extracting_roles():
         assert hf.path == Path("handlers/main.yml")
         assert len(hf.handlers) == 1
 
-    def extracts_roles_with_files_missing(tmp_path: Path):
-        for dirname in ("tasks", "defaults"):
-            (tmp_path / dirname).mkdir()
-        _ = (tmp_path / "tasks" / "main.yml").write_text(TASKS)
-        _ = (tmp_path / "defaults" / "main.yml").write_text(DEFAULTS)
-        ctx = ExtractionContext(lenient=False)
-
-        result = Role.load(ProjectPath.from_root(tmp_path), ctx)
+    def extracts_roles_with_files_missing(load_role: LoadRole):
+        result = load_role(MINIMAL_ROLE)
 
         assert result.path == Path()
         assert len(result.task_files) == 1
@@ -75,14 +63,11 @@ def describe_extracting_roles():
         assert result.main_vars_file is None
         assert result.main_handlers_file is None
 
-    def extracts_roles_with_broken_files(tmp_path: Path):
-        for dirname in ("tasks", "defaults"):
-            (tmp_path / dirname).mkdir()
-        _ = (tmp_path / "tasks" / "main.yml").write_text(BROKEN_TASKS)
-        _ = (tmp_path / "defaults" / "main.yml").write_text(DEFAULTS)
+    def extracts_roles_with_broken_files(load_role: LoadRole):
+        spec = {**MINIMAL_ROLE, "tasks/main.yml": BROKEN_TASKS}
         ctx = ExtractionContext(lenient=False)
 
-        result = Role.load(ProjectPath.from_root(tmp_path), ctx)
+        result = load_role(spec, ctx=ctx)
 
         assert result.path == Path()
         assert len(result.task_files) == 0
@@ -97,20 +82,16 @@ def describe_extracting_roles():
         assert len(ctx.broken_files) == 1
         assert ctx.broken_files[0].path == Path("tasks/main.yml")
 
-    def extracts_roles_with_broken_meta_file(tmp_path: Path):
+    def extracts_roles_with_broken_meta_file(load_role: LoadRole):
         broken_meta = """
             galaxy_info:
                 - test
                 - test2
         """
-        for dirname in ("meta", "tasks", "defaults"):
-            (tmp_path / dirname).mkdir()
-        _ = (tmp_path / "meta" / "main.yml").write_text(dedent(broken_meta))
-        _ = (tmp_path / "tasks" / "main.yml").write_text(TASKS)
-        _ = (tmp_path / "defaults" / "main.yml").write_text(DEFAULTS)
+        spec = {**MINIMAL_ROLE, "meta/main.yml": broken_meta}
         ctx = ExtractionContext(lenient=False)
 
-        result = Role.load(ProjectPath.from_root(tmp_path), ctx)
+        result = load_role(spec, ctx=ctx)
 
         assert result.path == Path()
         assert result.meta_file is None
@@ -119,25 +100,23 @@ def describe_extracting_roles():
         assert len(ctx.broken_files) == 1
         assert ctx.broken_files[0].path == Path("meta/main.yml")
 
-    def extracts_roles_with_non_main_files(tmp_path: Path):
-        tasks_1 = """
+    def extracts_roles_with_non_main_files(load_role: LoadRole):
+        main_tasks = """
             - file:
                 path: hello
             - import_tasks: other.yml
         """
-        tasks_2 = """
+        other_tasks = """
             - apt:
                 name: test
         """
-        for dirname in ("tasks", "defaults"):
-            (tmp_path / dirname).mkdir()
-        _ = (tmp_path / "tasks" / "main.yml").write_text(dedent(tasks_1))
-        _ = (tmp_path / "tasks" / "other.yml").write_text(dedent(tasks_2))
-        _ = (tmp_path / "defaults" / "main.yml").write_text(DEFAULTS)
+        spec = {
+            **MINIMAL_ROLE,
+            "tasks/main.yml": main_tasks,
+            "tasks/other.yml": other_tasks,
+        }
 
-        ctx = ExtractionContext(lenient=False)
-
-        result = Role.load(ProjectPath.from_root(tmp_path), ctx, extract_all=True)
+        result = load_role(spec, extract_all=True)
 
         assert result.path == Path()
         assert len(result.task_files) == 2

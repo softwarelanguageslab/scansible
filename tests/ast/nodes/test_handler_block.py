@@ -2,18 +2,21 @@
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 import pytest
 from pydantic import ValidationError
 
-from scansible.ast import ExtractionContext, Handler, HandlerBlock
+from scansible.ast import Handler, HandlerBlock
 from scansible.ast.nodes.expression import BoolLiteral, Condition
 
-from .._utils import parse_yaml_dict
+if TYPE_CHECKING:
+    from .._utils import ExtractNode
 
 
 def describe_extracting_handler_blocks():
-    def extracts_standard_handler_blocks():
-        yaml = """
+    def extracts_standard_handler_blocks(extract_node: ExtractNode):
+        source = """
             block:
               - name: test
                 debug: msg=hi
@@ -22,11 +25,9 @@ def describe_extracting_handler_blocks():
                 debug: msg=hi
                 listen: a topic
         """
-        ctx = ExtractionContext(lenient=False)
 
-        result = HandlerBlock.model_validate(parse_yaml_dict(yaml), context=ctx)
+        result = extract_node(HandlerBlock, source)
 
-        assert result is not None
         assert len(result.block) == 2
         h0, h1 = result.block
         assert isinstance(h0, Handler)
@@ -35,10 +36,10 @@ def describe_extracting_handler_blocks():
         assert h1.name == "test2"
         assert h0.listen == ("a topic",)
 
-    def extracts_handler_blocks_with_rescue_and_always():
+    def extracts_handler_blocks_with_rescue_and_always(extract_node: ExtractNode):
         # Syntactically valid, even though real Ansible never executes
         # rescue/always for handler blocks -- that's a PDG-layer concern.
-        yaml = """
+        source = """
             block:
               - name: test
                 debug: msg=hi
@@ -49,11 +50,9 @@ def describe_extracting_handler_blocks():
               - name: test3
                 debug: msg=hi
         """
-        ctx = ExtractionContext(lenient=False)
 
-        result = HandlerBlock.model_validate(parse_yaml_dict(yaml), context=ctx)
+        result = extract_node(HandlerBlock, source)
 
-        assert result is not None
         assert len(result.block) == 1
         assert len(result.rescue) == 1
         assert len(result.always) == 1
@@ -64,8 +63,8 @@ def describe_extracting_handler_blocks():
         assert result.rescue[0].name == "test2"
         assert result.always[0].name == "test3"
 
-    def extracts_nested_handler_blocks():
-        yaml = """
+    def extracts_nested_handler_blocks(extract_node: ExtractNode):
+        source = """
             block:
               - name: test
                 debug: msg=hi
@@ -74,11 +73,9 @@ def describe_extracting_handler_blocks():
                     debug: msg=hi
                     listen: a topic
         """
-        ctx = ExtractionContext(lenient=False)
 
-        result = HandlerBlock.model_validate(parse_yaml_dict(yaml), context=ctx)
+        result = extract_node(HandlerBlock, source)
 
-        assert result is not None
         assert len(result.block) == 2
         c1 = result.block[0]
         c2 = result.block[1]
@@ -91,8 +88,8 @@ def describe_extracting_handler_blocks():
         assert h.name == "test"
         assert h.listen == ("a topic",)
 
-    def extracts_handler_block_directives():
-        yaml = """
+    def extracts_handler_block_directives(extract_node: ExtractNode):
+        source = """
             block:
               - name: test
                 debug: msg=hi
@@ -101,9 +98,8 @@ def describe_extracting_handler_blocks():
             delegate_to: otherhost
             delegate_facts: yes
         """
-        ctx = ExtractionContext(lenient=False)
 
-        result = HandlerBlock.model_validate(parse_yaml_dict(yaml), context=ctx)
+        result = extract_node(HandlerBlock, source)
 
         assert len(result.when) == 1
         c = result.when[0]
@@ -113,32 +109,31 @@ def describe_extracting_handler_blocks():
         assert result.delegate_to == "otherhost"
         assert result.delegate_facts == BoolLiteral(True)  # noqa: FBT003
 
-    def rejects_non_blocks():
-        yaml = """
-            import_tasks: test
-        """
-        ctx = ExtractionContext(lenient=False)
-
-        with pytest.raises(ValidationError):
-            _ = HandlerBlock.model_validate(parse_yaml_dict(yaml), context=ctx)
-
-    def rejects_handler_blocks_without_block():
-        yaml = """
-            rescue:
-                - debug: msg=hi
-        """
-        ctx = ExtractionContext(lenient=False)
-
-        with pytest.raises(ValidationError):
-            _ = HandlerBlock.model_validate(parse_yaml_dict(yaml), context=ctx)
-
-    def rejects_rescue_with_empty_handler_block():
-        yaml = """
-            block: []
-            rescue:
-                - debug: msg=hi
-        """
-        ctx = ExtractionContext(lenient=False)
-
-        with pytest.raises(ValidationError):
-            _ = HandlerBlock.model_validate(parse_yaml_dict(yaml), context=ctx)
+    @pytest.mark.parametrize(
+        ("source", "match"),
+        [
+            pytest.param("import_tasks: test", "Field required", id="non_block"),
+            pytest.param(
+                """
+                rescue:
+                    - debug: msg=hi
+                """,
+                "Field required",
+                id="missing_block",
+            ),
+            pytest.param(
+                """
+                block: []
+                rescue:
+                    - debug: msg=hi
+                """,
+                "cannot be used in empty blocks",
+                id="rescue_with_empty_block",
+            ),
+        ],
+    )
+    def rejects_invalid_handler_blocks(
+        extract_node: ExtractNode, source: str, match: str
+    ):
+        with pytest.raises(ValidationError, match=match):
+            _ = extract_node(HandlerBlock, source)

@@ -2,37 +2,38 @@
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 import pytest
 from pydantic import ValidationError
 
-from scansible.ast import Block, ExtractionContext, Task
+from scansible.ast import Block, Task
 from scansible.ast.nodes.expression import BoolLiteral, Condition
 
-from .._utils import parse_yaml_dict
+if TYPE_CHECKING:
+    from .._utils import ExtractNode
 
 
 def describe_extracting_blocks():
-    def extracts_standard_blocks():
-        yaml = """
+    def extracts_standard_blocks(extract_node: ExtractNode):
+        source = """
             block:
               - name: test
                 file: {}
               - name: test2
                 file: {}
         """
-        ctx = ExtractionContext(lenient=False)
 
-        result = Block.model_validate(parse_yaml_dict(yaml), context=ctx)
+        result = extract_node(Block, source)
 
-        assert result is not None
         assert len(result.block) == 2
         assert isinstance(result.block[0], Task)
         assert isinstance(result.block[1], Task)
         assert result.block[0].name == "test"
         assert result.block[1].name == "test2"
 
-    def extracts_blocks_with_rescue_and_always():
-        yaml = """
+    def extracts_blocks_with_rescue_and_always(extract_node: ExtractNode):
+        source = """
             block:
               - name: test
                 file: {}
@@ -43,11 +44,9 @@ def describe_extracting_blocks():
               - name: test3
                 file: {}
         """
-        ctx = ExtractionContext(lenient=False)
 
-        result = Block.model_validate(parse_yaml_dict(yaml), context=ctx)
+        result = extract_node(Block, source)
 
-        assert result is not None
         assert len(result.block) == 1
         assert len(result.rescue) == 1
         assert len(result.always) == 1
@@ -58,8 +57,8 @@ def describe_extracting_blocks():
         assert result.rescue[0].name == "test2"
         assert result.always[0].name == "test3"
 
-    def extracts_nested_blocks():
-        yaml = """
+    def extracts_nested_blocks(extract_node: ExtractNode):
+        source = """
             block:
               - name: test
                 file: {}
@@ -67,11 +66,9 @@ def describe_extracting_blocks():
                   - name: test
                     file: {}
         """
-        ctx = ExtractionContext(lenient=False)
 
-        result = Block.model_validate(parse_yaml_dict(yaml), context=ctx)
+        result = extract_node(Block, source)
 
-        assert result is not None
         assert len(result.block) == 2
         c1 = result.block[0]
         c2 = result.block[1]
@@ -82,8 +79,8 @@ def describe_extracting_blocks():
         assert isinstance(c2.block[0], Task)
         assert c2.block[0].name == "test"
 
-    def extracts_block_directives():
-        yaml = """
+    def extracts_block_directives(extract_node: ExtractNode):
+        source = """
             block:
               - name: test
                 file: {}
@@ -92,9 +89,8 @@ def describe_extracting_blocks():
             delegate_to: otherhost
             delegate_facts: yes
         """
-        ctx = ExtractionContext(lenient=False)
 
-        result = Block.model_validate(parse_yaml_dict(yaml), context=ctx)
+        result = extract_node(Block, source)
 
         assert len(result.when) == 1
         c = result.when[0]
@@ -104,47 +100,42 @@ def describe_extracting_blocks():
         assert result.delegate_to == "otherhost"
         assert result.delegate_facts == BoolLiteral(True)  # noqa: FBT003
 
-    def does_not_eagerly_load_import_tasks():
-        yaml = """
+    def does_not_eagerly_load_import_tasks(extract_node: ExtractNode):
+        source = """
             block:
               - import_tasks: test
         """
-        ctx = ExtractionContext(lenient=False)
 
-        result = Block.model_validate(parse_yaml_dict(yaml), context=ctx)
+        result = extract_node(Block, source)
 
-        assert result is not None
         assert len(result.block) == 1
         c = result.block[0]
         assert isinstance(c, Task)
         assert c.action == "import_tasks"
 
-    def rejects_non_blocks():
-        yaml = """
-            import_tasks: test
-        """
-        ctx = ExtractionContext(lenient=False)
-
-        with pytest.raises(ValidationError):
-            _ = Block.model_validate(parse_yaml_dict(yaml), context=ctx)
-
-    def rejects_blocks_without_block():
-        yaml = """
-            rescue:
-                - file: {}
-        """
-        ctx = ExtractionContext(lenient=False)
-
-        with pytest.raises(ValidationError):
-            _ = Block.model_validate(parse_yaml_dict(yaml), context=ctx)
-
-    def rejects_rescue_with_empty_block():
-        yaml = """
-            block: []
-            rescue:
-                - file: {}
-        """
-        ctx = ExtractionContext(lenient=False)
-
-        with pytest.raises(ValidationError):
-            _ = Block.model_validate(parse_yaml_dict(yaml), context=ctx)
+    @pytest.mark.parametrize(
+        ("source", "match"),
+        [
+            pytest.param("import_tasks: test", "Field required", id="non_block"),
+            pytest.param(
+                """
+                rescue:
+                    - file: {}
+                """,
+                "Field required",
+                id="missing_block",
+            ),
+            pytest.param(
+                """
+                block: []
+                rescue:
+                    - file: {}
+                """,
+                "cannot be used in empty blocks",
+                id="rescue_with_empty_block",
+            ),
+        ],
+    )
+    def rejects_invalid_blocks(extract_node: ExtractNode, source: str, match: str):
+        with pytest.raises(ValidationError, match=match):
+            _ = extract_node(Block, source)

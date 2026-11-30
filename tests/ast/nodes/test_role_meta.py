@@ -2,36 +2,74 @@
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 from pathlib import Path
-from textwrap import dedent
 
 import pytest
 from pydantic import ValidationError
 
 from scansible.ast import ExtractionContext, MetaFile
 from scansible.ast.nodes.expression import BoolLiteral, Condition
-from scansible.utils import ProjectPath
+
+if TYPE_CHECKING:
+    from .._utils import LoadFile
+
+
+def dependency_source(entry: str) -> str:
+    """Metadata source with a single dependency entry, written on one line."""
+    return f"dependencies:\n  - {entry}\n"
+
+
+MALFORMED_PLATFORMS = pytest.mark.parametrize(
+    "source",
+    [
+        """
+        galaxy_info:
+            platforms: yes
+        """,
+        """
+        galaxy_info:
+            platforms:
+            - [hello]
+        """,
+        """
+        galaxy_info:
+            platforms:
+                - CentOS6
+        """,
+    ],
+    ids=["scalar_platforms", "list_entry", "string_entry"],
+)
+
+MALFORMED_DEPENDENCIES = pytest.mark.parametrize(
+    "entry",
+    [
+        "[a, b]",
+        "{when: x is True}",
+        "{name: [not, a, string]}",
+        "{test: nope}",
+        "a,b,c,d",
+    ],
+    ids=["list", "missing_role", "non_string_name", "unknown_key", "too_many_parts"],
+)
 
 
 def describe_extracting_metadata_file():
-    def rejects_empty_metadata(tmp_path: Path):
-        _ = (tmp_path / "main.yml").write_text("")
-        ctx = ExtractionContext(lenient=False)
-
-        with pytest.raises(ValidationError):
-            _ = MetaFile.load(ProjectPath(tmp_path, "main.yml"), ctx)
-
-    @pytest.mark.parametrize("content", ["- hello\n- world"])  # list  # string
-    def rejects_invalid_files(tmp_path: Path, content: str):
-        _ = (tmp_path / "main.yml").write_text(content)
-        ctx = ExtractionContext(lenient=False)
-
-        with pytest.raises(ValidationError):
-            _ = MetaFile.load(ProjectPath(tmp_path, "main.yml"), ctx)
+    @pytest.mark.parametrize(
+        "source",
+        ["", "- hello\n- world", "hello world"],
+        ids=["empty", "list", "string"],
+    )
+    def rejects_invalid_files(load_file: LoadFile, source: str):
+        with pytest.raises(
+            ValidationError, match="valid dictionary or instance of MetaBlock"
+        ):
+            _ = load_file(MetaFile, source)
 
     def describe_platforms():
-        def extracts_standard_platforms_without_dependencies(tmp_path: Path):
-            yaml = """
+        def extracts_standard_platforms_without_dependencies(load_file: LoadFile):
+            source = """
                 dependencies: []
 
                 galaxy_info:
@@ -46,10 +84,8 @@ def describe_extracting_metadata_file():
                             - 7
                             - 8
                 """
-            _ = (tmp_path / "main.yml").write_text(dedent(yaml))
-            ctx = ExtractionContext(lenient=False)
 
-            result = MetaFile.load(ProjectPath(tmp_path, "main.yml"), ctx)
+            result = load_file(MetaFile, source)
 
             assert result.path == Path("main.yml")
             assert len(result.metablock.platforms) == 3
@@ -63,169 +99,101 @@ def describe_extracting_metadata_file():
             assert result.metablock.platforms[0].location.start.line == 8
             assert not result.metablock.dependencies
 
-        def normalizes_missing_platforms_property(tmp_path: Path):
-            yaml = """
+        @pytest.mark.parametrize(
+            "source",
+            [
+                """
                 galaxy_info:
                   name: test
                   author: test
                 dependencies: []
-            """
-            _ = (tmp_path / "main.yml").write_text(dedent(yaml))
-            ctx = ExtractionContext(lenient=False)
-
-            result = MetaFile.load(ProjectPath(tmp_path, "main.yml"), ctx)
+                """,
+                "dependencies: []",
+            ],
+            ids=["missing_platforms", "missing_galaxy_info"],
+        )
+        def normalizes_missing_platforms(load_file: LoadFile, source: str):
+            result = load_file(MetaFile, source)
 
             assert not result.metablock.platforms
 
-        def rejects_invalid_galaxy_info(tmp_path: Path):
-            yaml = """
+        def rejects_invalid_galaxy_info(load_file: LoadFile):
+            source = """
                 galaxy_info:
                     - test
                     - test2
             """
-            _ = (tmp_path / "main.yml").write_text(dedent(yaml))
-            ctx = ExtractionContext(lenient=False)
 
+            with pytest.raises(
+                ValidationError, match="Expected `galaxy_info` to be a dict"
+            ):
+                _ = load_file(MetaFile, source)
+
+        @MALFORMED_PLATFORMS
+        def rejects_malformed_platforms_in_strict_mode(
+            load_file: LoadFile, source: str
+        ):
             with pytest.raises(ValidationError):
-                _ = MetaFile.load(ProjectPath(tmp_path, "main.yml"), ctx)
+                _ = load_file(MetaFile, source)
 
-        def rejects_invalid_platforms_list(tmp_path: Path):
-            yaml = """
-                galaxy_info:
-                    platforms: yes
-            """
-            _ = (tmp_path / "main.yml").write_text(dedent(yaml))
-            ctx = ExtractionContext(lenient=False)
-
-            with pytest.raises(ValidationError):
-                _ = MetaFile.load(ProjectPath(tmp_path, "main.yml"), ctx)
-
-        def rejects_weird_platform_entry(tmp_path: Path):
-            yaml = """
-                galaxy_info:
-                    platforms:
-                    - [hello]
-            """
-            _ = (tmp_path / "main.yml").write_text(dedent(yaml))
-            ctx = ExtractionContext(lenient=False)
-
-            with pytest.raises(ValidationError):
-                _ = MetaFile.load(ProjectPath(tmp_path, "main.yml"), ctx)
-
-        def normalizes_missing_galaxy_info_property(tmp_path: Path):
-            yaml = """
-                dependencies: []
-            """
-            _ = (tmp_path / "main.yml").write_text(dedent(yaml))
-            ctx = ExtractionContext(lenient=False)
-
-            result = MetaFile.load(ProjectPath(tmp_path, "main.yml"), ctx)
-
-            assert not result.metablock.platforms
-
-        def ignores_malformed_platform_in_lenient_mode(tmp_path: Path):
-            yaml = """
-                galaxy_info:
-                    platforms:
-                        - CentOS6
-            """
-            _ = (tmp_path / "main.yml").write_text(dedent(yaml))
+        @MALFORMED_PLATFORMS
+        def ignores_malformed_platforms_in_lenient_mode(
+            load_file: LoadFile, source: str
+        ):
             ctx = ExtractionContext(lenient=True)
 
-            result = MetaFile.load(ProjectPath(tmp_path, "main.yml"), ctx)
+            result = load_file(MetaFile, source, ctx=ctx)
 
             assert result.metablock.platforms == ()
-            assert ctx.broken_tasks[0].raw == "CentOS6"
+            assert len(ctx.broken_tasks) == 1
 
     def describe_dependencies():
-        def extracts_simple_string_dependencies(tmp_path: Path):
-            yaml = """
-                dependencies:
-                    - testrole
-            """
-            _ = (tmp_path / "main.yml").write_text(dedent(yaml))
-            ctx = ExtractionContext(lenient=False)
-
-            result = MetaFile.load(ProjectPath(tmp_path, "main.yml"), ctx)
-
-            assert len(result.metablock.dependencies) == 1
-            assert result.metablock.dependencies[0].role == "testrole"
-
         @pytest.mark.parametrize(
-            ("line", "expected_role"),
+            ("entry", "expected_role"),
             [
+                pytest.param("testrole", "testrole", id="string"),
+                pytest.param("123", "123", id="int"),
+                pytest.param("{role: testrole}", "testrole", id="role_key"),
                 pytest.param("src,v1.0", "src", id="src,version"),
                 pytest.param("src,v1.0,custom", "custom", id="src,version,name"),
+                pytest.param(
+                    "{src: 'https://github.com/bennojoy/nginx', version: main}",
+                    "nginx",
+                    id="new_style",
+                ),
+                pytest.param(
+                    "git+https://github.com/bennojoy/nginx,main,testrole",
+                    "testrole",
+                    id="new_style_string",
+                ),
             ],
         )
-        def extracts_old_style_comma_separated_dependencies(
-            tmp_path: Path, line: str, expected_role: str
-        ):
-            _ = (tmp_path / "main.yml").write_text(f"dependencies:\n  - {line}\n")
-            ctx = ExtractionContext(lenient=False)
-
-            result = MetaFile.load(ProjectPath(tmp_path, "main.yml"), ctx)
+        def extracts_role_name(load_file: LoadFile, entry: str, expected_role: str):
+            result = load_file(MetaFile, dependency_source(entry))
 
             [dep] = result.metablock.dependencies
             assert dep.role == expected_role
 
-        def rejects_old_style_dependency_with_too_many_parts(tmp_path: Path):
-            _ = (tmp_path / "main.yml").write_text("dependencies:\n  - a,b,c,d\n")
-            ctx = ExtractionContext(lenient=False)
-
-            with pytest.raises(ValidationError, match="Invalid role line"):
-                _ = MetaFile.load(ProjectPath(tmp_path, "main.yml"), ctx)
-
-        def extracts_simple_dict_dependencies_with_role_key(tmp_path: Path):
-            yaml = """
-                dependencies:
-                    - role: testrole
-            """
-            _ = (tmp_path / "main.yml").write_text(dedent(yaml))
-            ctx = ExtractionContext(lenient=False)
-
-            result = MetaFile.load(ProjectPath(tmp_path, "main.yml"), ctx)
-
-            assert len(result.metablock.dependencies) == 1
-            assert result.metablock.dependencies[0].role == "testrole"
-
-        def normalizes_int_role_name_to_str(tmp_path: Path):
-            yaml = """
-                dependencies:
-                    - 123
-            """
-            _ = (tmp_path / "main.yml").write_text(dedent(yaml))
-            ctx = ExtractionContext(lenient=False)
-
-            result = MetaFile.load(ProjectPath(tmp_path, "main.yml"), ctx)
-
-            assert len(result.metablock.dependencies) == 1
-            assert result.metablock.dependencies[0].role == "123"
-
-        def extracts_simple_dict_dependencies_with_name_key(tmp_path: Path):
-            yaml = """
+        def extracts_simple_dict_dependencies_with_name_key(load_file: LoadFile):
+            source = """
                 dependencies:
                     - name: testrole
             """
-            _ = (tmp_path / "main.yml").write_text(dedent(yaml))
-            ctx = ExtractionContext(lenient=False)
 
-            result = MetaFile.load(ProjectPath(tmp_path, "main.yml"), ctx)
+            result = load_file(MetaFile, source)
 
             assert len(result.metablock.dependencies) == 1
             assert result.metablock.dependencies[0].name == "testrole"
             assert result.metablock.dependencies[0].role == "testrole"
 
-        def extracts_dependencies_with_condition(tmp_path: Path):
-            yaml = """
+        def extracts_dependencies_with_condition(load_file: LoadFile):
+            source = """
                 dependencies:
                     - role: testrole
                       when: "ansible_os_family == 'Debian'"
             """
-            _ = (tmp_path / "main.yml").write_text(dedent(yaml))
-            ctx = ExtractionContext(lenient=False)
 
-            result = MetaFile.load(ProjectPath(tmp_path, "main.yml"), ctx)
+            result = load_file(MetaFile, source)
 
             assert len(result.metablock.dependencies) == 1
             assert result.metablock.dependencies[0].role == "testrole"
@@ -234,18 +202,16 @@ def describe_extracting_metadata_file():
             assert isinstance(c, Condition)
             assert c.raw == "ansible_os_family == 'Debian'"
 
-        def extracts_dependencies_with_multiple_conditions(tmp_path: Path):
-            yaml = """
+        def extracts_dependencies_with_multiple_conditions(load_file: LoadFile):
+            source = """
                 dependencies:
                     - role: testrole
                       when:
                         - "ansible_os_family == 'Debian'"
                         - "1 + 1 == 2"
             """
-            _ = (tmp_path / "main.yml").write_text(dedent(yaml))
-            ctx = ExtractionContext(lenient=False)
 
-            result = MetaFile.load(ProjectPath(tmp_path, "main.yml"), ctx)
+            result = load_file(MetaFile, source)
 
             assert len(result.metablock.dependencies) == 1
             assert result.metablock.dependencies[0].role == "testrole"
@@ -256,145 +222,73 @@ def describe_extracting_metadata_file():
             assert isinstance(c1, Condition)
             assert c1.raw == "1 + 1 == 2"
 
-        def ignores_malformed_dependency_in_lenient_mode(tmp_path: Path):
-            yaml = """
-                dependencies:
-                    - test: nope
-            """
-            _ = (tmp_path / "main.yml").write_text(dedent(yaml))
-            ctx = ExtractionContext(lenient=True)
-
-            result = MetaFile.load(ProjectPath(tmp_path, "main.yml"), ctx)
-
-            assert result.metablock.dependencies == ()
-            assert ctx.broken_tasks[0].raw == {"test": "nope"}
-
-        def normalizes_missing_dependencies_property(tmp_path: Path):
-            yaml = """
+        def normalizes_missing_dependencies_property(load_file: LoadFile):
+            source = """
                 galaxy_info:
                   name: test
                   author: test
                   platforms: []
             """
-            _ = (tmp_path / "main.yml").write_text(dedent(yaml))
-            ctx = ExtractionContext(lenient=False)
 
-            result = MetaFile.load(ProjectPath(tmp_path, "main.yml"), ctx)
+            result = load_file(MetaFile, source)
 
             assert not result.metablock.dependencies
 
-        def raises_on_wrong_dependencies_type(tmp_path: Path):
-            yaml = """
-                    galaxy_info:
-                        platforms:
-                            - name: Debian
-                              versions:
-                                - any
+        def rejects_non_sequence_dependencies(load_file: LoadFile):
+            source = """
+                dependencies:
+                    test: x
+            """
 
-                    dependencies:
-                        test: x
-                """
-            _ = (tmp_path / "main.yml").write_text(dedent(yaml))
-            ctx = ExtractionContext(lenient=False)
+            with pytest.raises(ValidationError, match="Expected a sequence"):
+                _ = load_file(MetaFile, source)
 
+        @MALFORMED_DEPENDENCIES
+        def rejects_malformed_dependencies_in_strict_mode(
+            load_file: LoadFile, entry: str
+        ):
             with pytest.raises(ValidationError):
-                _ = MetaFile.load(ProjectPath(tmp_path, "main.yml"), ctx)
+                _ = load_file(MetaFile, dependency_source(entry))
 
-        def raises_on_wrong_dependency_type(tmp_path: Path):
-            yaml = """
-                    galaxy_info:
-                        platforms:
-                            - name: Debian
-                              versions:
-                                - any
+        @MALFORMED_DEPENDENCIES
+        def ignores_malformed_dependencies_in_lenient_mode(
+            load_file: LoadFile, entry: str
+        ):
+            ctx = ExtractionContext(lenient=True)
 
-                    dependencies:
-                        - [a, b]
-                """
-            _ = (tmp_path / "main.yml").write_text(dedent(yaml))
-            ctx = ExtractionContext(lenient=False)
+            result = load_file(MetaFile, dependency_source(entry), ctx=ctx)
 
-            with pytest.raises(ValidationError):
-                _ = MetaFile.load(ProjectPath(tmp_path, "main.yml"), ctx)
-
-        def raises_on_missing_role_name(tmp_path: Path):
-            yaml = """
-                    galaxy_info:
-                        platforms:
-                            - name: Debian
-                              versions:
-                                - any
-
-                    dependencies:
-                        - when: x is True
-                """
-            _ = (tmp_path / "main.yml").write_text(dedent(yaml))
-            ctx = ExtractionContext(lenient=False)
-
-            with pytest.raises(ValidationError):
-                _ = MetaFile.load(ProjectPath(tmp_path, "main.yml"), ctx)
-
-        def raises_on_invalid_role_name_type(tmp_path: Path):
-            yaml = """
-                    galaxy_info:
-                        platforms:
-                            - name: Debian
-                              versions:
-                                - any
-
-                    dependencies:
-                        - name: [not, a, string]
-                """
-            _ = (tmp_path / "main.yml").write_text(dedent(yaml))
-            ctx = ExtractionContext(lenient=False)
-
-            with pytest.raises(ValidationError):
-                _ = MetaFile.load(ProjectPath(tmp_path, "main.yml"), ctx)
+            assert result.metablock.dependencies == ()
+            assert len(ctx.broken_tasks) == 1
 
         def considers_extra_non_directive_dependency_properties_to_be_parameters(
-            tmp_path: Path,
+            load_file: LoadFile,
         ):
-            yaml = """
-                    galaxy_info:
-                        platforms:
-                            - name: Debian
-                              versions:
-                                - any
+            source = """
+                dependencies:
+                    - role: test
+                      become: yes
+                      param_x: 123
+            """
 
-                    dependencies:
-                        - role: test
-                          become: yes
-                          param_x: 123
-                """
-            _ = (tmp_path / "main.yml").write_text(dedent(yaml))
-            ctx = ExtractionContext(lenient=False)
-
-            result = MetaFile.load(ProjectPath(tmp_path, "main.yml"), ctx)
+            result = load_file(MetaFile, source)
 
             assert len(result.metablock.dependencies) == 1
             assert result.metablock.dependencies[0].role == "test"
             assert result.metablock.dependencies[0].become == BoolLiteral(True)  # noqa: FBT003
             assert result.metablock.dependencies[0].params == {"param_x": 123}
 
-        def handles_location_argument(tmp_path: Path):
+        def handles_location_argument(load_file: LoadFile):
             """`location` as an argument may conflict with our model's attributes."""
-            yaml = """
-                    galaxy_info:
-                        platforms:
-                            - name: Debian
-                              versions:
-                                - any
+            source = """
+                dependencies:
+                    - role: test
+                      become: yes
+                      param_x: 123
+                      location: "start"
+            """
 
-                    dependencies:
-                        - role: test
-                          become: yes
-                          param_x: 123
-                          location: "start"
-                """
-            _ = (tmp_path / "main.yml").write_text(dedent(yaml))
-            ctx = ExtractionContext(lenient=False)
-
-            result = MetaFile.load(ProjectPath(tmp_path, "main.yml"), ctx)
+            result = load_file(MetaFile, source)
 
             assert len(result.metablock.dependencies) == 1
             assert result.metablock.dependencies[0].role == "test"
@@ -403,42 +297,3 @@ def describe_extracting_metadata_file():
                 "param_x": 123,
                 "location": "start",
             }
-
-        def supports_new_style_role_requirements(tmp_path: Path):
-            yaml = """
-                    galaxy_info:
-                        platforms:
-                            - name: Debian
-                              versions:
-                                - any
-
-                    dependencies:
-                        - src: https://github.com/bennojoy/nginx
-                          version: main
-                """
-            _ = (tmp_path / "main.yml").write_text(dedent(yaml))
-            ctx = ExtractionContext(lenient=False)
-
-            result = MetaFile.load(ProjectPath(tmp_path, "main.yml"), ctx)
-
-            assert len(result.metablock.dependencies) == 1
-            assert result.metablock.dependencies[0].role == "nginx"
-
-        def supports_string_based_new_style_role_requirements(tmp_path: Path):
-            yaml = """
-                    galaxy_info:
-                        platforms:
-                            - name: Debian
-                              versions:
-                                - any
-
-                    dependencies:
-                        - git+https://github.com/bennojoy/nginx,main,testrole
-                """
-            _ = (tmp_path / "main.yml").write_text(dedent(yaml))
-            ctx = ExtractionContext(lenient=False)
-
-            result = MetaFile.load(ProjectPath(tmp_path, "main.yml"), ctx)
-
-            assert len(result.metablock.dependencies) == 1
-            assert result.metablock.dependencies[0].role == "testrole"

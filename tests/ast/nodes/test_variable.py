@@ -2,14 +2,15 @@
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 from datetime import date, datetime
 from pathlib import Path
-from textwrap import dedent
 
 import pytest
 from pydantic import ValidationError
 
-from scansible.ast import ExtractionContext, VariableFile
+from scansible.ast import VariableFile
 from scansible.ast.nodes.expression import (
     BoolLiteral,
     DateLiteral,
@@ -20,12 +21,14 @@ from scansible.ast.nodes.expression import (
     SeqLiteral,
     StrLiteral,
 )
-from scansible.utils import ProjectPath
+
+if TYPE_CHECKING:
+    from .._utils import LoadFile
 
 
 def describe_extracting_variables():
-    def extracts_simple_variables(tmp_path: Path):
-        yaml = """
+    def extracts_simple_variables(load_file: LoadFile):
+        source = """
             test: hello world
             test2: 123
             test3:
@@ -35,10 +38,8 @@ def describe_extracting_variables():
                 this: is
                 a: dict
         """
-        ctx = ExtractionContext(lenient=False)
-        _ = (tmp_path / "main.yml").write_text(dedent(yaml))
 
-        result = VariableFile.load(ProjectPath(tmp_path, "main.yml"), ctx)
+        result = load_file(VariableFile, source)
 
         assert result.path == Path("main.yml")
         assert result.variables == {
@@ -48,17 +49,15 @@ def describe_extracting_variables():
             "test4": {"this": "is", "a": "dict"},
         }
 
-    def extracts_vault_variables(tmp_path: Path):
+    def extracts_vault_variables(load_file: LoadFile):
         # ioannis1/pg_config/defaults/main.yml
-        yaml = """
+        source = """
             postgres_passwd:     !vault |
                 $ANSIBLE_VAULT;1.1;AES256
                 62396263313762316136336334303463366465303638626438616530343935623766626534366436
         """
-        _ = (tmp_path / "main.yml").write_text(dedent(yaml))
-        ctx = ExtractionContext(lenient=False)
 
-        result = VariableFile.load(ProjectPath(tmp_path, "main.yml"), ctx)
+        result = load_file(VariableFile, source)
 
         assert result.path == Path("main.yml")
         (pwd,) = result.variables.values()
@@ -69,32 +68,24 @@ def describe_extracting_variables():
         )
         assert pwd.is_vaulted
 
-    def allows_variable_values_to_be_none(tmp_path: Path):
-        yaml = """
+    def allows_variable_values_to_be_none(load_file: LoadFile):
+        source = """
             test:
         """
-        _ = (tmp_path / "main.yml").write_text(dedent(yaml))
-        ctx = ExtractionContext(lenient=False)
 
-        result = VariableFile.load(ProjectPath(tmp_path, "main.yml"), ctx)
+        result = load_file(VariableFile, source)
 
         assert result.path == Path("main.yml")
         assert result.variables == {"test": None}
 
-    def allows_variable_files_to_be_empty(tmp_path: Path):
-        yaml = """
-            # just a comment
-        """
-        _ = (tmp_path / "main.yml").write_text(dedent(yaml))
-        ctx = ExtractionContext(lenient=False)
-
-        result = VariableFile.load(ProjectPath(tmp_path, "main.yml"), ctx)
+    def allows_variable_files_to_be_empty(load_file: LoadFile):
+        result = load_file(VariableFile, "# just a comment")
 
         assert result.path == Path("main.yml")
         assert result.variables == {}
 
-    def extracts_correct_types(tmp_path: Path):
-        yaml = """
+    def extracts_correct_types(load_file: LoadFile):
+        source = """
             a: hello
             b: 123
             c: 4.00
@@ -112,18 +103,16 @@ def describe_extracting_variables():
                 $ANSIBLE_VAULT;1.1;AES256
                 62396263313762316136336334303463366465303638626438616530343935623766626534366436
         """
-        _ = (tmp_path / "main.yml").write_text(dedent(yaml))
-        ctx = ExtractionContext(lenient=False)
 
-        result = VariableFile.load(ProjectPath(tmp_path, "main.yml"), ctx)
+        result = load_file(VariableFile, source)
 
         a, b, c, d, e, f, g, h, i, j = result.variables.values()
         assert isinstance(a, StrLiteral)
         assert a == "hello"
         assert isinstance(b, IntLiteral)
         assert b == 123
-        assert c == 4.0
         assert isinstance(c, FloatLiteral)
+        assert c == 4.0
         assert isinstance(d, BoolLiteral)
         assert d == True  # noqa: E712
         assert isinstance(e, DateLiteral)
@@ -142,15 +131,8 @@ def describe_extracting_variables():
         assert j.is_vaulted
 
     @pytest.mark.parametrize(
-        "content",
-        [
-            "- hello\n- world",  # list instead of dict
-            "test123",  # string instead of dict
-        ],
+        "source", ["- hello\n- world", "test123"], ids=["list", "string"]
     )
-    def rejects_invalid_files(tmp_path: Path, content: str):
-        _ = (tmp_path / "main.yml").write_text(content)
-        ctx = ExtractionContext(lenient=False)
-
-        with pytest.raises(ValidationError):
-            _ = VariableFile.load(ProjectPath(tmp_path, "main.yml"), ctx)
+    def rejects_invalid_files(load_file: LoadFile, source: str):
+        with pytest.raises(ValidationError, match="Cannot coerce value to mapping"):
+            _ = load_file(VariableFile, source)

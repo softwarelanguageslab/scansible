@@ -2,17 +2,31 @@
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 from pathlib import Path
-from textwrap import dedent
+
+import pytest
+from pydantic import ValidationError
 
 from scansible.ast import Play, Playbook, Role, extract_playbook, extract_role
 
-from ._constants import DEFAULTS, HANDLERS, META, ROLE_VARS, TASKS
+from ._constants import FULL_ROLE
+
+if TYPE_CHECKING:
+    from tests._utils import MakeProject
+
+#: A play without the required `hosts` directive.
+MALFORMED_PLAY = """
+    ---
+    - name: config servers
+      tasks: []
+"""
 
 
 def describe_extracting_playbook():
-    def extracts_correct_playbook(tmp_path: Path):
-        pb_content = """
+    def extracts_correct_playbook(make_project: MakeProject):
+        source = """
             ---
             - hosts: servers
               name: config servers
@@ -23,29 +37,30 @@ def describe_extracting_playbook():
               vars:
                 x: 111
         """
-        _ = (tmp_path / "pb.yml").write_text(dedent(pb_content))
+        pb_path = make_project(source) / "main.yml"
 
-        result = extract_playbook(tmp_path / "pb.yml", lenient=False)
+        result = extract_playbook(pb_path, lenient=False)
 
         assert result.is_playbook
         assert not result.is_role
-        assert result.path == tmp_path / "pb.yml"
+        assert result.path == pb_path
         assert isinstance(result.root, Playbook)
-        assert result.root.path == Path("pb.yml")
+        assert result.root.path == Path("main.yml")
         assert len(result.root.plays) == 1
         assert isinstance(result.root.plays[0], Play)
         assert not result.broken_files
         assert not result.broken_tasks
 
-    def ignores_malformed_plays_in_lenient_mode(tmp_path: Path):
-        pb_content = """
-            ---
-            - name: config servers
-              tasks: []
-        """
-        _ = (tmp_path / "pb.yml").write_text(dedent(pb_content))
+    def rejects_malformed_plays_in_strict_mode(make_project: MakeProject):
+        pb_path = make_project(MALFORMED_PLAY) / "main.yml"
 
-        result = extract_playbook(tmp_path / "pb.yml", lenient=True)
+        with pytest.raises(ValidationError, match="hosts"):
+            _ = extract_playbook(pb_path, lenient=False)
+
+    def ignores_malformed_plays_in_lenient_mode(make_project: MakeProject):
+        pb_path = make_project(MALFORMED_PLAY) / "main.yml"
+
+        result = extract_playbook(pb_path, lenient=True)
 
         assert isinstance(result.root, Playbook)
         assert len(result.root.plays) == 0
@@ -53,21 +68,15 @@ def describe_extracting_playbook():
 
 
 def describe_extracting_roles():
-    def extracts_correct_roles(tmp_path: Path):
-        for dirname in ("meta", "tasks", "vars", "defaults", "handlers"):
-            (tmp_path / dirname).mkdir()
-        _ = (tmp_path / "meta" / "main.yml").write_text(dedent(META))
-        _ = (tmp_path / "tasks" / "main.yml").write_text(dedent(TASKS))
-        _ = (tmp_path / "defaults" / "main.yml").write_text(dedent(DEFAULTS))
-        _ = (tmp_path / "vars" / "main.yml").write_text(dedent(ROLE_VARS))
-        _ = (tmp_path / "handlers" / "main.yml").write_text(dedent(HANDLERS))
+    def extracts_correct_roles(make_project: MakeProject):
+        root = make_project(FULL_ROLE)
 
-        result = extract_role(tmp_path)
+        result = extract_role(root)
 
         assert result.is_role
         assert not result.is_playbook
         assert isinstance(result.root, Role)
-        assert result.path == tmp_path
+        assert result.path == root
         assert result.root.path == Path()
         assert not result.broken_files
         assert not result.broken_tasks

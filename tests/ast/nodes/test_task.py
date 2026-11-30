@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 import pytest
 from pydantic import ValidationError
 
-from scansible.ast import ExtractionContext, Handler, Task
+from scansible.ast import Handler, Task
 from scansible.ast.nodes.expression import (
     BoolLiteral,
     Condition,
@@ -14,20 +16,20 @@ from scansible.ast.nodes.expression import (
 )
 from scansible.utils import LineColumn, Location
 
-from .._utils import parse_yaml_dict
+if TYPE_CHECKING:
+    from .._utils import ExtractNode
 
 
 def describe_extracting_tasks():
-    def extracts_standard_task():
-        yaml = """
+    def extracts_standard_task(extract_node: ExtractNode):
+        source = """
             name: Ensure file exists
             file:
                 path: test.txt
                 state: present
         """
-        ctx = ExtractionContext(lenient=False)
 
-        result = Task.model_validate(parse_yaml_dict(yaml), context=ctx)
+        result = extract_node(Task, source)
 
         assert result.action == "file"
         assert result.args == {"path": "test.txt", "state": "present"}
@@ -36,15 +38,14 @@ def describe_extracting_tasks():
         assert result.location.start.line == 2
         assert result.location.start.column == 1
 
-    def retains_location():
-        yaml = """
+    def retains_location(extract_node: ExtractNode):
+        source = """
             name: Ensure file exists
             file:
                 path: test.txt
         """
-        ctx = ExtractionContext(lenient=False)
 
-        result = Task.model_validate(parse_yaml_dict(yaml), context=ctx)
+        result = extract_node(Task, source)
 
         assert result.action.__location__ == Location(
             path="test.yaml", start=LineColumn(3, 1), end=LineColumn(3, 5)
@@ -59,30 +60,28 @@ def describe_extracting_tasks():
             path="test.yaml", start=LineColumn(4, 11), end=LineColumn(4, 19)
         )
 
-    def extracts_standard_task_with_action_shorthand():
-        yaml = """
+    def extracts_standard_task_with_action_shorthand(extract_node: ExtractNode):
+        source = """
             name: Ensure file exists
             file: path=test.txt state=present
         """
-        ctx = ExtractionContext(lenient=False)
 
-        result = Task.model_validate(parse_yaml_dict(yaml), context=ctx)
+        result = extract_node(Task, source)
 
         assert result.action == "file"
         assert result.args == {"path": "test.txt", "state": "present"}
         assert result.name == "Ensure file exists"
 
-    def extracts_task_with_vars():
-        yaml = """
+    def extracts_task_with_vars(extract_node: ExtractNode):
+        source = """
             name: Ensure file exists
             file:
                 path: '{{ file_path }}'
             vars:
                 file_path: test.txt
         """
-        ctx = ExtractionContext(lenient=False)
 
-        result = Task.model_validate(parse_yaml_dict(yaml), context=ctx)
+        result = extract_node(Task, source)
 
         assert result.action == "file"
         [(arg_name, arg)] = result.args.items()
@@ -92,15 +91,14 @@ def describe_extracting_tasks():
         assert result.name == "Ensure file exists"
         assert result.vars == {"file_path": "test.txt"}
 
-    def extracts_task_with_loop():
-        yaml = """
+    def extracts_task_with_loop(extract_node: ExtractNode):
+        source = """
             name: test
             debug: msg={{ item }}
             loop: [hello, world]
         """
-        ctx = ExtractionContext(lenient=False)
 
-        result = Task.model_validate(parse_yaml_dict(yaml), context=ctx)
+        result = extract_node(Task, source)
 
         assert result.action == "debug"
         [(arg_name, arg)] = result.args.items()
@@ -110,15 +108,14 @@ def describe_extracting_tasks():
         assert result.name == "test"
         assert result.loop == ("hello", "world")
 
-    def extracts_task_with_expr_loop():
-        yaml = """
+    def extracts_task_with_expr_loop(extract_node: ExtractNode):
+        source = """
             name: test
             debug: msg={{ item }}
             loop: '{{ somelist }}'
         """
-        ctx = ExtractionContext(lenient=False)
 
-        result = Task.model_validate(parse_yaml_dict(yaml), context=ctx)
+        result = extract_node(Task, source)
 
         assert result.action == "debug"
         [(arg_name, arg)] = result.args.items()
@@ -129,17 +126,16 @@ def describe_extracting_tasks():
         assert isinstance(result.loop, Expression)
         assert result.loop.raw == "{{ somelist }}"
 
-    def extracts_task_with_loop_control():
-        yaml = """
+    def extracts_task_with_loop_control(extract_node: ExtractNode):
+        source = """
             name: test
             debug: msg={{ myvar }}
             loop: [hello, world]
             loop_control:
                 loop_var: myvar
         """
-        ctx = ExtractionContext(lenient=False)
 
-        result = Task.model_validate(parse_yaml_dict(yaml), context=ctx)
+        result = extract_node(Task, source)
 
         assert result.action == "debug"
         [(arg_name, arg)] = result.args.items()
@@ -151,8 +147,8 @@ def describe_extracting_tasks():
         assert result.loop_control is not None
         assert result.loop_control.loop_var == "myvar"
 
-    def extracts_task_with_full_loop_control():
-        yaml = """
+    def extracts_task_with_full_loop_control(extract_node: ExtractNode):
+        source = """
             name: test
             debug: msg={{ myvar }}
             loop: [hello, world]
@@ -165,9 +161,8 @@ def describe_extracting_tasks():
                 extended_allitems: no
                 break_when: "myvar == 'world'"
         """
-        ctx = ExtractionContext(lenient=False)
 
-        result = Task.model_validate(parse_yaml_dict(yaml), context=ctx)
+        result = extract_node(Task, source)
 
         assert result.loop_control is not None
         assert result.loop_control.loop_var == "myvar"
@@ -181,26 +176,14 @@ def describe_extracting_tasks():
         assert isinstance(c, Condition)
         assert c.raw == "myvar == 'world'"
 
-    def rejects_task_with_string_literal_poll():
-        yaml = """
-            name: test
-            debug: msg={{ item }}
-            poll: not_an_int
-        """
-        ctx = ExtractionContext(lenient=False)
-
-        with pytest.raises(ValidationError):
-            _ = Task.model_validate(parse_yaml_dict(yaml), context=ctx)
-
-    def extracts_task_with_literal_boolean_when():
-        yaml = """
+    def extracts_task_with_literal_boolean_when(extract_node: ExtractNode):
+        source = """
             name: test
             debug: msg={{ myvar }}
             when: yes
         """
-        ctx = ExtractionContext(lenient=False)
 
-        result = Task.model_validate(parse_yaml_dict(yaml), context=ctx)
+        result = extract_node(Task, source)
 
         assert result.action == "debug"
         [(arg_name, arg)] = result.args.items()
@@ -210,147 +193,109 @@ def describe_extracting_tasks():
         assert result.name == "test"
         assert result.when == (True,)
 
-    def does_not_eagerly_evaluate_imports():
-        yaml = """
+    def does_not_eagerly_evaluate_imports(extract_node: ExtractNode):
+        source = """
             import_tasks: tasks.yml
         """
-        ctx = ExtractionContext(lenient=False)
 
-        result = Task.model_validate(parse_yaml_dict(yaml), context=ctx)
+        result = extract_node(Task, source)
 
         assert result.action == "import_tasks"
         assert result.args == {"_raw_params": "tasks.yml"}
 
-    def rejects_expression_for_register():
-        # register is a "static" field: Ansible does not template it, so it must
-        # be a plain identifier, not a Jinja2 expression.
-        yaml = """
-            name: test
-            debug:
-                msg: hello
-            register: '{{ expr }}'
-        """
-        ctx = ExtractionContext(lenient=False)
-
-        with pytest.raises(ValueError, match="Expected a valid identifier"):
-            _ = Task.model_validate(parse_yaml_dict(yaml), context=ctx)
-
-    def does_not_eagerly_resolve_actions():
-        yaml = """
+    def does_not_eagerly_resolve_actions(extract_node: ExtractNode):
+        source = """
             name: test
             action_that_doesnt_exist:
                 msg: hello
         """
-        ctx = ExtractionContext(lenient=False)
 
-        result = Task.model_validate(parse_yaml_dict(yaml), context=ctx)
+        result = extract_node(Task, source)
 
         assert result.action == "action_that_doesnt_exist"
         assert result.args == {"msg": "hello"}
         assert result.name == "test"
 
-    def extracts_include_role_task():
-        yaml = """
+    def extracts_include_role_task(extract_node: ExtractNode):
+        source = """
             include_role:
                 name: testrole
                 public: true
         """
-        ctx = ExtractionContext(lenient=False)
 
-        result = Task.model_validate(parse_yaml_dict(yaml), context=ctx)
+        result = extract_node(Task, source)
 
         assert result.action == "include_role"
         assert result.args == {"name": "testrole", "public": True}
 
-    def rejects_tasks_with_invalid_attribute_values():
-        yaml = """
-            name: test
-            file:
-                path: test.txt
-            vars: 0
-        """
-        ctx = ExtractionContext(lenient=False)
-
-        with pytest.raises(ValidationError):
-            _ = Task.model_validate(parse_yaml_dict(yaml), context=ctx)
-
-    def rejects_tasks_with_invalid_postvalidated_attribute_values():
-        yaml = """
-            name: test
-            file:
-                path: test.txt
-            loop_control: 0
-        """
-        ctx = ExtractionContext(lenient=False)
-
-        with pytest.raises(ValidationError):
-            _ = Task.model_validate(parse_yaml_dict(yaml), context=ctx)
-
-    def rejects_tasks_with_no_action():
-        yaml = """
-            name: test
-        """
-        ctx = ExtractionContext(lenient=False)
-
-        with pytest.raises(ValidationError):
-            _ = Task.model_validate(parse_yaml_dict(yaml), context=ctx)
-
-    def rejects_tasks_with_multiple_actions():
-        yaml = """
-            name: test
-            file:
-                path: test.txt
-            apt:
-                name: test.txt
-        """
-        ctx = ExtractionContext(lenient=False)
-
-        with pytest.raises(ValidationError):
-            _ = Task.model_validate(parse_yaml_dict(yaml), context=ctx)
+    @pytest.mark.parametrize(
+        ("source", "match"),
+        [
+            pytest.param("name: test", "No action found", id="no_action"),
+            pytest.param(
+                """
+                file:
+                    path: test.txt
+                apt:
+                    name: test.txt
+                """,
+                "Conflicting action statements",
+                id="multiple_actions",
+            ),
+            pytest.param(
+                "debug: msg=hi\npoll: not_an_int", "Invalid int", id="string_poll"
+            ),
+            pytest.param(
+                "file: {}\nvars: 0", "Cannot coerce value to mapping", id="non_map_vars"
+            ),
+            pytest.param(
+                "file: {}\nloop_control: 0",
+                "valid dictionary or instance of LoopControl",
+                id="non_map_loop_control",
+            ),
+            # register is a "static" field: Ansible does not template it, so it
+            # must be a plain identifier, not a Jinja2 expression.
+            pytest.param(
+                "debug: msg=hi\nregister: '{{ expr }}'",
+                "Expected a valid identifier",
+                id="expression_register",
+            ),
+        ],
+    )
+    def rejects_invalid_tasks(extract_node: ExtractNode, source: str, match: str):
+        with pytest.raises(ValidationError, match=match):
+            _ = extract_node(Task, source)
 
 
 def describe_extracting_handlers():
-    def extracts_handler_with_listen():
-        yaml = """
+    @pytest.mark.parametrize(
+        ("listen", "expected"),
+        [
+            pytest.param("a topic", ("a topic",), id="single"),
+            pytest.param(
+                "[a topic, another topic]", ("a topic", "another topic"), id="list"
+            ),
+        ],
+    )
+    def extracts_handler_with_listen(
+        extract_node: ExtractNode, listen: str, expected: tuple[str, ...]
+    ):
+        source = f"""
             name: Ensure file exists
             file:
-                path: '{{ file_path }}'
-            listen: a topic
+                path: '{{{{ file_path }}}}'
+            listen: {listen}
         """
-        ctx = ExtractionContext(lenient=False)
 
-        result = Handler.model_validate(parse_yaml_dict(yaml), context=ctx)
+        result = extract_node(Handler, source)
 
-        assert result is not None
         assert result.action == "file"
         assert result.name == "Ensure file exists"
         [(arg_name, arg)] = result.args.items()
         assert arg_name == "path"
         assert isinstance(arg, Expression)
         assert arg.raw == "{{ file_path }}"
-        assert result.listen == ("a topic",)
-
-    def extracts_handler_with_list_of_listens():
-        yaml = """
-            name: Ensure file exists
-            file:
-                path: '{{ file_path }}'
-            listen:
-                - a topic
-                - another topic
-        """
-        ctx = ExtractionContext(lenient=False)
-
-        result = Handler.model_validate(parse_yaml_dict(yaml), context=ctx)
-
-        assert result is not None
-        assert result.action == "file"
-        assert result.name == "Ensure file exists"
-        [(arg_name, arg)] = result.args.items()
-        assert arg_name == "path"
-        assert isinstance(arg, Expression)
-        assert arg.raw == "{{ file_path }}"
-        assert result.listen == ("a topic", "another topic")
+        assert result.listen == expected
 
 
 def describe_parsing_action():
@@ -507,57 +452,56 @@ def describe_parsing_action():
 
 
 def describe_malformed_action_strings():
-    def rejects_malformed_action_string():
-        yaml = """
-            action: 'debug msg="unbalanced'
-        """
-        ctx = ExtractionContext(lenient=False)
-
-        with pytest.raises(ValueError, match="Malformed action string"):
-            _ = Task.model_validate(parse_yaml_dict(yaml), context=ctx)
-
-    def rejects_malformed_free_form_args():
-        yaml = """
-            debug: 'msg="unbalanced'
-        """
-        ctx = ExtractionContext(lenient=False)
-
-        with pytest.raises(ValueError, match="Malformed action args string"):
-            _ = Task.model_validate(parse_yaml_dict(yaml), context=ctx)
+    @pytest.mark.parametrize(
+        ("source", "match"),
+        [
+            pytest.param(
+                """action: 'debug msg="unbalanced'""",
+                "Malformed action string",
+                id="action",
+            ),
+            pytest.param(
+                """debug: 'msg="unbalanced'""",
+                "Malformed action args string",
+                id="free_form_args",
+            ),
+        ],
+    )
+    def rejects_malformed_strings(extract_node: ExtractNode, source: str, match: str):
+        with pytest.raises(ValidationError, match=match):
+            _ = extract_node(Task, source)
 
 
 def describe_normalization():
-    def normalizes_none_when():
+    def normalizes_none_when(extract_node: ExtractNode):
         # devops-cmp/ansible-nodejs/tasks/main.yml @ ce6141fb61f1573b705db7006683af59ea792978
-        yaml = """
+        source = """
             get_url:
                 url: ...
                 dest: ...
             when:
         """
-        ctx = ExtractionContext(lenient=False)
 
-        result = Task.model_validate(parse_yaml_dict(yaml), context=ctx)
+        result = extract_node(Task, source)
 
         assert result.when == ()
 
-    def extracts_task_with_always_run():
+    def extracts_task_with_always_run(extract_node: ExtractNode):
         # devops-cmp/ansible-nodejs/tasks/main.yml @ ce6141fb61f1573b705db7006683af59ea792978
-        yaml = """
+        source = """
             get_url:
                 url: ...
                 dest: ...
             always_run: yes
         """
-        ctx = ExtractionContext(lenient=False)
 
-        result = Task.model_validate(parse_yaml_dict(yaml), context=ctx)
+        result = extract_node(Task, source)
 
         assert result.check_mode == BoolLiteral(False)  # noqa: FBT003
 
     @pytest.mark.parametrize("method", ["su", "sudo"])
-    def transforms_old_become(method: str):
-        yaml = f"""
+    def transforms_old_become(extract_node: ExtractNode, method: str):
+        source = f"""
             file:
             {method}: yes
             {method}_user: me
@@ -565,9 +509,8 @@ def describe_normalization():
             {method}_flags: --flag
             {method}_pass: sekrit
         """
-        ctx = ExtractionContext(lenient=False)
 
-        result = Task.model_validate(parse_yaml_dict(yaml), context=ctx)
+        result = extract_node(Task, source)
 
         assert result.action == "file"
         assert result.become == BoolLiteral(True)  # noqa: FBT003
@@ -577,8 +520,10 @@ def describe_normalization():
         assert result.vars == {"ansible_become_password": "sekrit"}
 
     @pytest.mark.parametrize("method", ["su", "sudo"])
-    def transforms_old_become_with_multiple_vars(method: str):
-        yaml = f"""
+    def transforms_old_become_with_multiple_vars(
+        extract_node: ExtractNode, method: str
+    ):
+        source = f"""
             file:
             {method}: yes
             {method}_user: me
@@ -588,9 +533,8 @@ def describe_normalization():
             vars:
                 other: hello
         """
-        ctx = ExtractionContext(lenient=False)
 
-        result = Task.model_validate(parse_yaml_dict(yaml), context=ctx)
+        result = extract_node(Task, source)
 
         assert result.action == "file"
         assert result.become == BoolLiteral(True)  # noqa: FBT003
@@ -602,19 +546,20 @@ def describe_normalization():
     @pytest.mark.parametrize(
         "combo", [("su", "sudo"), ("sudo", "become"), ("su", "become")]
     )
-    def rejects_duplicate_become_method(combo: tuple[str, str]):
-        yaml = f"""
+    def rejects_duplicate_become_method(
+        extract_node: ExtractNode, combo: tuple[str, str]
+    ):
+        source = f"""
             file:
             {combo[0]}: yes
             {combo[1]}: yes
         """
-        ctx = ExtractionContext(lenient=False)
 
         with pytest.raises(ValueError, match="Invalid mix of directives"):
-            _ = Task.model_validate(parse_yaml_dict(yaml), context=ctx)
+            _ = extract_node(Task, source)
 
-    def transforms_deprecated_with_keyword():
-        yaml = """
+    def transforms_deprecated_with_keyword(extract_node: ExtractNode):
+        source = """
             name: test
             file:
                 path: '{{ item }}'
@@ -622,9 +567,8 @@ def describe_normalization():
                 - hello
                 - world
         """
-        ctx = ExtractionContext(lenient=False)
 
-        result = Task.model_validate(parse_yaml_dict(yaml), context=ctx)
+        result = extract_node(Task, source)
 
         assert result.action == "file"
         [(arg_name, arg)] = result.args.items()
@@ -635,166 +579,129 @@ def describe_normalization():
         assert result.loop == ("hello", "world")
         assert result.loop_with == "items"
 
-    def transforms_include_task():
-        yaml = """
-            include: test.yml
-        """
-        ctx = ExtractionContext(lenient=False)
+    @pytest.mark.parametrize(
+        ("source", "expected_action"),
+        [
+            pytest.param("include: test.yml", "include_tasks", id="plain"),
+            pytest.param("include: test.yml\nstatic: yes", "import_tasks", id="static"),
+            pytest.param(
+                "include: test.yml\nstatic: no", "include_tasks", id="nonstatic"
+            ),
+        ],
+    )
+    def transforms_include_task(
+        extract_node: ExtractNode, source: str, expected_action: str
+    ):
+        result = extract_node(Task, source)
 
-        result = Task.model_validate(parse_yaml_dict(yaml), context=ctx)
-
-        assert result.action == "include_tasks"
-        assert result.args == {"_raw_params": "test.yml"}
-
-    def transforms_include_static_task():
-        yaml = """
-            include: test.yml
-            static: yes
-        """
-        ctx = ExtractionContext(lenient=False)
-
-        result = Task.model_validate(parse_yaml_dict(yaml), context=ctx)
-
-        assert result.action == "import_tasks"
-        assert result.args == {"_raw_params": "test.yml"}
-
-    def transforms_include_nonstatic_task():
-        yaml = """
-            include: test.yml
-            static: no
-        """
-        ctx = ExtractionContext(lenient=False)
-
-        result = Task.model_validate(parse_yaml_dict(yaml), context=ctx)
-
-        assert result.action == "include_tasks"
+        assert result.action == expected_action
         assert result.args == {"_raw_params": "test.yml"}
 
 
 def describe_validation():
-    def rejects_import_playbook_action():
-        yaml = """
-            import_playbook: site.yml
-        """
-        ctx = ExtractionContext(lenient=False)
-
-        with pytest.raises(ValidationError):
-            _ = Task.model_validate(parse_yaml_dict(yaml), context=ctx)
-
-    def rejects_include_tasks_marked_static():
-        yaml = """
-            include_tasks: test.yml
-            static: yes
-        """
-        ctx = ExtractionContext(lenient=False)
-
-        with pytest.raises(ValueError, match="include_tasks with static: yes"):
-            _ = Task.model_validate(parse_yaml_dict(yaml), context=ctx)
-
-    def rejects_import_tasks_marked_nonstatic():
-        yaml = """
-            import_tasks: test.yml
-            static: no
-        """
-        ctx = ExtractionContext(lenient=False)
-
-        with pytest.raises(ValueError, match="import_tasks with static: no"):
-            _ = Task.model_validate(parse_yaml_dict(yaml), context=ctx)
-
-    def rejects_duplicate_loop_statements():
-        yaml = """
-            file:
-            loop: [hello, world]
-            with_items: [hello, world]
-        """
-        ctx = ExtractionContext(lenient=False)
-
-        with pytest.raises(ValueError, match="duplicate loop statements"):
-            _ = Task.model_validate(parse_yaml_dict(yaml), context=ctx)
-
-    def rejects_unsupported_directive_on_include_tasks():
-        yaml = """
-            include_tasks: test.yml
-            become: yes
-        """
-        ctx = ExtractionContext(lenient=False)
-
-        with pytest.raises(ValueError, match="Unsupported directives"):
-            _ = Task.model_validate(parse_yaml_dict(yaml), context=ctx)
+    @pytest.mark.parametrize(
+        ("source", "match"),
+        [
+            pytest.param(
+                "import_playbook: site.yml",
+                "only allowed as a top-level playbook task",
+                id="import_playbook",
+            ),
+            pytest.param(
+                "include_tasks: test.yml\nstatic: yes",
+                "include_tasks with static: yes",
+                id="static_include_tasks",
+            ),
+            pytest.param(
+                "import_tasks: test.yml\nstatic: no",
+                "import_tasks with static: no",
+                id="nonstatic_import_tasks",
+            ),
+            pytest.param(
+                "file:\nloop: [hello, world]\nwith_items: [hello, world]",
+                "duplicate loop statements",
+                id="duplicate_loops",
+            ),
+            pytest.param(
+                "include_tasks: test.yml\nbecome: yes",
+                "Unsupported directives",
+                id="unsupported_include_tasks_directive",
+            ),
+        ],
+    )
+    def rejects_invalid_directive_combinations(
+        extract_node: ExtractNode, source: str, match: str
+    ):
+        with pytest.raises(ValidationError, match=match):
+            _ = extract_node(Task, source)
 
 
 def describe_common_directives():
-    def normalizes_single_tag():
-        yaml = """
+    def normalizes_single_tag(extract_node: ExtractNode):
+        source = """
             file: {}
             tags: web
         """
-        ctx = ExtractionContext(lenient=False)
 
-        result = Task.model_validate(parse_yaml_dict(yaml), context=ctx)
+        result = extract_node(Task, source)
 
         assert result.tags == ("web",)
 
-    def normalizes_none_tag():
-        yaml = """
+    def normalizes_none_tag(extract_node: ExtractNode):
+        source = """
             file: {}
             tags:
                 - web
                 -
         """
-        ctx = ExtractionContext(lenient=False)
 
-        result = Task.model_validate(parse_yaml_dict(yaml), context=ctx)
+        result = extract_node(Task, source)
 
         assert result.tags == ("web", "None")
 
-    def normalizes_single_collection():
-        yaml = """
+    def normalizes_single_collection(extract_node: ExtractNode):
+        source = """
             file: {}
             collections: community.general
         """
-        ctx = ExtractionContext(lenient=False)
 
-        result = Task.model_validate(parse_yaml_dict(yaml), context=ctx)
+        result = extract_node(Task, source)
 
         assert result.collections == ("community.general",)
 
-    def normalizes_single_module_defaults_entry():
-        yaml = """
+    def normalizes_single_module_defaults_entry(extract_node: ExtractNode):
+        source = """
             file: {}
             module_defaults:
                 file:
                     mode: "0644"
         """
-        ctx = ExtractionContext(lenient=False)
 
-        result = Task.model_validate(parse_yaml_dict(yaml), context=ctx)
+        result = extract_node(Task, source)
 
         assert result.module_defaults == ({"file": {"mode": "0644"}},)
 
-    def normalizes_single_environment_entry():
-        yaml = """
+    def normalizes_single_environment_entry(extract_node: ExtractNode):
+        source = """
             file: {}
             environment:
                 PATH: /custom/bin
         """
-        ctx = ExtractionContext(lenient=False)
 
-        result = Task.model_validate(parse_yaml_dict(yaml), context=ctx)
+        result = extract_node(Task, source)
 
         assert result.environment == ({"PATH": "/custom/bin"},)
 
-    def allows_environment_value_types():
+    def allows_environment_value_types(extract_node: ExtractNode):
         # ARTbio/GalaxyKickStart/roles/copy_additional_files/tasks/main.yml
-        yaml = """
+        source = """
             shell: echo $PYTHONPATH $VIRTUAL_ENV
             environment:
                 PYTHONPATH: null
                 VIRTUAL_ENV: "{{ test }}"
         """
-        ctx = ExtractionContext(lenient=False)
 
-        result = Task.model_validate(parse_yaml_dict(yaml), context=ctx)
+        result = extract_node(Task, source)
 
         assert len(result.environment) == 1
         env = result.environment[0]
@@ -809,13 +716,12 @@ def describe_common_directives():
 
 def describe_vars():
     @pytest.mark.parametrize("identifier", ["123test", "un¡code™", "def", "for"])
-    def rejects_invalid_identifiers(identifier: str):
-        yaml = f"""
+    def rejects_invalid_identifiers(extract_node: ExtractNode, identifier: str):
+        source = f"""
             file: {{}}
             vars:
                 {identifier}: 123
         """
-        ctx = ExtractionContext(lenient=False)
 
         with pytest.raises(ValidationError):
-            _ = Task.model_validate(parse_yaml_dict(yaml), context=ctx)
+            _ = extract_node(Task, source)

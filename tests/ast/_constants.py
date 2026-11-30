@@ -38,3 +38,18 @@ HANDLERS = """
   service:
     name: test
 """
+
+#: A role with all standard main files.
+FULL_ROLE = {
+    "meta/main.yml": META,
+    "tasks/main.yml": TASKS,
+    "defaults/main.yml": DEFAULTS,
+    "vars/main.yml": ROLE_VARS,
+    "handlers/main.yml": HANDLERS,
+}
+
+#: A role with only tasks and defaults.
+MINIMAL_ROLE = {
+    "tasks/main.yml": TASKS,
+    "defaults/main.yml": DEFAULTS,
+}
