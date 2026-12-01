@@ -1,4 +1,4 @@
-# pyright: reportUnusedFunction = false, reportAny = false
+# pyright: reportAny = false
 
 """Tests which test the inferred data flow against Ansible's behaviour."""
 

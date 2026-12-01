@@ -1,4 +1,4 @@
-# pyright: reportUnusedFunction = false, reportAny = false, reportExplicitAny = false
+# pyright: reportAny = false, reportExplicitAny = false
 
 from __future__ import annotations
 

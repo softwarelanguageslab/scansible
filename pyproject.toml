@@ -91,6 +91,10 @@ stubPath = "./lib/stubs"
 typeCheckingMode = "recommended"
 useLibraryCodeForTypes = true
 reportImportCycles = "none"
+# pytest-describe collects nested test functions that are never referenced.
+executionEnvironments = [
+    { root = "tests", extraPaths = ["."], reportUnusedFunction = false },
+]
 
 [tool.pytest.ini_options]
 addopts = "--cov --cov-report html"
