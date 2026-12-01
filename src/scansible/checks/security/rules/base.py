@@ -88,6 +88,8 @@ class GraphDBRule(RuleBase, abc.ABC):
         findings: list[Finding] = []
         for source, sink, raw_label in raw_results:
             label = unescape_string(raw_label)
+            # FIXME: This reports the whole task, it should report the location of the
+            # offending keyword/argument (`label`) instead.
             sink_loc = self._get_location(db, sink)
             source_loc = self._get_location(db, source)
             hint_location, hint_text = (

@@ -1,127 +1,76 @@
+# pyright: reportUnusedFunction = false
+
 from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from functools import partial
+import pytest
 
 from scansible.checks.security.rules.disabled_integrity_check import (
     DisabledIntegrityCheckRule,
 )
 
-from .._utils import make_result, stringify, temp_import_pb, write_pb
-
 if TYPE_CHECKING:
-    from pathlib import Path
+    from ..._utils import AssertFindings
 
-
-_result = partial(make_result, DisabledIntegrityCheckRule.code)
-
-
-def test_matches_disabled_gpgcheck(tmp_path: Path) -> None:
-    pb_path = tmp_path / "pb.yml"
-    write_pb(
+CASES = pytest.mark.parametrize(
+    "source",
+    [
         """
-            - hosts: localhost
-              tasks:
-                - apt:
-                    name: test
-                    gpgcheck: no
+        - hosts: localhost
+          tasks:
+            - apt:
+        #     ^ SEC008
+                name: test
+                gpgcheck: no
+        #                 ^ hint
         """,
-        pb_path,
-    )
-    with temp_import_pb(pb_path) as context:
-        results = stringify(DisabledIntegrityCheckRule().check(context))
-
-    assert results == [
-        _result(
-            "`args.gpgcheck` disables the integrity check",
-            "pb.yml:4:19",
-            "pb.yml:6:31",
-        )
-    ]
-
-
-def test_matches_inverted_disabled_gpgcheck(tmp_path: Path) -> None:
-    pb_path = tmp_path / "pb.yml"
-    write_pb(
         """
-            - hosts: localhost
-              tasks:
-                - yum:
-                    name: test
-                    disable_gpg_check: yes
+        - hosts: localhost
+          tasks:
+            - yum:
+        #     ^ SEC008
+                name: test
+                disable_gpg_check: yes
+        #                          ^ hint
         """,
-        pb_path,
-    )
-    with temp_import_pb(pb_path) as context:
-        results = stringify(DisabledIntegrityCheckRule().check(context))
-
-    assert results == [
-        _result(
-            "`args.disable_gpg_check` disables the integrity check",
-            "pb.yml:4:19",
-            "pb.yml:6:40",
-        )
-    ]
-
-
-def test_matches_disabled_gpgcheck_indirectly(tmp_path: Path) -> None:
-    pb_path = tmp_path / "pb.yml"
-    write_pb(
         """
-            - hosts: localhost
-              vars:
-                do_gpg: no
-              tasks:
-                - apt:
-                    name: test
-                    gpgcheck: '{{ do_gpg }}'
+        - hosts: localhost
+          vars:
+            do_gpg: no
+        #           ^ hint
+          tasks:
+            - apt:
+        #     ^ SEC008
+                name: test
+                gpgcheck: '{{ do_gpg }}'
         """,
-        pb_path,
-    )
-    with temp_import_pb(pb_path) as context:
-        results = stringify(DisabledIntegrityCheckRule().check(context))
-
-    assert results == [
-        _result(
-            "`args.gpgcheck` disables the integrity check",
-            "pb.yml:6:19",
-            "pb.yml:4:25",
-        )
-    ]
-
-
-def test_does_not_match_enabled_gpgcheck(tmp_path: Path) -> None:
-    pb_path = tmp_path / "pb.yml"
-    write_pb(
         """
-            - hosts: localhost
-              tasks:
-                - apt:
-                    name: test
-                    gpgcheck: yes
+        - hosts: localhost
+          tasks:
+            - apt:
+                name: test
+                gpgcheck: yes
         """,
-        pb_path,
-    )
-    with temp_import_pb(pb_path) as context:
-        results = stringify(DisabledIntegrityCheckRule().check(context))
-
-    assert not results
-
-
-def test_does_not_match_inverted_enabled_gpgcheck(tmp_path: Path) -> None:
-    pb_path = tmp_path / "pb.yml"
-    write_pb(
         """
-            - hosts: localhost
-              tasks:
-                - apt:
-                    name: test
-                    disablegpgcheck: no
+        - hosts: localhost
+          tasks:
+            - apt:
+                name: test
+                disablegpgcheck: no
         """,
-        pb_path,
-    )
-    with temp_import_pb(pb_path) as context:
-        results = stringify(DisabledIntegrityCheckRule().check(context))
+    ],
+    ids=[
+        "disabled",
+        "inverted_disabled",
+        "disabled_indirectly",
+        "enabled",
+        "inverted_enabled",
+    ],
+)
 
-    assert not results
+
+def describe_disabled_integrity_check():
+    @CASES
+    def reports_marked_findings(assert_findings: AssertFindings, source: str):
+        assert_findings(DisabledIntegrityCheckRule(), source)

@@ -1,8 +1,8 @@
+# pyright: reportUnusedFunction = false
+
 from __future__ import annotations
 
 from typing import TYPE_CHECKING
-
-from functools import partial
 
 import pytest
 
@@ -10,131 +10,75 @@ from scansible.checks.security.rules.unrestricted_ip_address import (
     UnrestrictedIPAddressRule,
 )
 
-from .._utils import make_result, run_all_checks, stringify, temp_import_pb, write_pb
-
 if TYPE_CHECKING:
-    from pathlib import Path
+    from ..._utils import AssertFindings
 
-
-_result = partial(make_result, UnrestrictedIPAddressRule.code)
-
-
-def test_matches_literal_on_task(tmp_path: Path) -> None:
-    pb_path = tmp_path / "pb.yml"
-    write_pb(
+CASES = pytest.mark.parametrize(
+    "source",
+    [
         """
-            - hosts: localhost
-              tasks:
-                - test:
-                    bind: 0.0.0.0
+        - hosts: localhost
+          tasks:
+            - test:
+        #     ^ SEC006
+                bind: 0.0.0.0
+        #             ^ hint
         """,
-        pb_path,
-    )
-    with temp_import_pb(pb_path) as context:
-        results = stringify(UnrestrictedIPAddressRule().check(context))
-
-    assert results == [
-        _result(
-            "`args.bind` binds to an unrestricted IP address",
-            "pb.yml:4:19",
-            "pb.yml:5:27",
-        )
-    ]
-
-
-def test_matches_indirect_literal_on_task(tmp_path: Path) -> None:
-    pb_path = tmp_path / "pb.yml"
-    write_pb(
         """
-            - hosts: localhost
-              vars:
+        - hosts: localhost
+          vars:
+            bind_address: 0.0.0.0
+        #                 ^ hint
+          tasks:
+            - test:
+        #     ^ SEC006
+                bind: '{{ bind_address }}'
+        """,
+        """
+        - hosts: localhost
+          vars:
+            bind_address: 10.0.0.0
+          tasks:
+            - test:
+                bind: '{{ bind_address }}'
+        """,
+        """
+        - hosts: localhost
+          tasks:
+            - set_fact:
                 bind_address: 0.0.0.0
-              tasks:
-                - test:
-                    bind: '{{ bind_address }}'
+        #       ^ SEC006
+        #                     ^ hint
         """,
-        pb_path,
-    )
-    with temp_import_pb(pb_path) as context:
-        results = stringify(UnrestrictedIPAddressRule().check(context))
-
-    assert results == [
-        _result(
-            "`args.bind` binds to an unrestricted IP address",
-            "pb.yml:6:19",
-            "pb.yml:4:31",
-        )
-    ]
-
-
-def test_does_not_match_10_0_0_0(tmp_path: Path) -> None:
-    pb_path = tmp_path / "pb.yml"
-    write_pb(
-        """
-            - hosts: localhost
-              vars:
-                bind_address: 10.0.0.0
-              tasks:
-                - test:
-                    bind: '{{ bind_address }}'
-        """,
-        pb_path,
-    )
-    with temp_import_pb(pb_path) as context:
-        results = stringify(UnrestrictedIPAddressRule().check(context))
-
-    assert not results
-
-
-def test_matches_unused_variable(tmp_path: Path) -> None:
-    pb_path = tmp_path / "pb.yml"
-    write_pb(
-        """
-            - hosts: localhost
-              tasks:
-                - set_fact:
-                    bind_address: 0.0.0.0
-        """,
-        pb_path,
-    )
-    with temp_import_pb(pb_path) as context:
-        results = stringify(UnrestrictedIPAddressRule().check(context))
-
-    assert results == [
-        _result(
-            "`bind_address` binds to an unrestricted IP address",
-            "pb.yml:5:21",
-            "pb.yml:5:35",
-        )
-    ]
-
-
-@pytest.mark.xfail(reason="unsupported literal type")
-def test_glitch_unrestricted_ip_address(tmp_path: Path) -> None:
-    pb_path = tmp_path / "pb.yml"
-    write_pb(
-        """
+        pytest.param(
+            """
             - hosts: localhost
               tasks:
                 - name: enable live-migraiton in nova
+            #     ^ SEC006
                   ini_file: dest={{ nova_conf }} section=DEFAULT option={{ item.key }} value={{ item.value }} create=yes
                   notify: restart nova-compute
                   with_dict:
                     live_migration_flag: "VIR_MIGRATE_UNDEFINE_SOURCE,VIR_MIGRATE_PEER2PEER,VIR_MIGRATE_LIVE"
                     vncserver_listen: "0.0.0.0"
+            #                           ^ hint
+            """,
+            marks=pytest.mark.xfail(
+                reason="unsupported literal type", raises=AssertionError
+            ),
+        ),
+    ],
+    ids=[
+        "literal",
+        "indirect_literal",
+        "restricted_address",
+        "unused_variable",
+        "glitch",
+    ],
+)
 
-        """,
-        pb_path,
-    )
 
-    with temp_import_pb(pb_path) as context:
-        results = run_all_checks(context)
-
-    assert results == [
-        make_result(
-            UnrestrictedIPAddressRule.code,
-            "`args.bind` binds to an unrestricted IP address",
-            "pb.yml:4:19",
-            "pb.yml:6:39",
-        )
-    ]
+def describe_unrestricted_ip_address():
+    @CASES
+    def reports_marked_findings(assert_findings: AssertFindings, source: str):
+        assert_findings(UnrestrictedIPAddressRule(), source)

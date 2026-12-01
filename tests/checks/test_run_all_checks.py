@@ -10,9 +10,8 @@ from scansible.checks import run_all_checks
 from scansible.pdg import build_pdg
 
 if TYPE_CHECKING:
-    from pathlib import Path
-
     from scansible.pdg.builder.context import BuildContext
+    from tests._utils import MakeProject
 
 # The set_fact (SEM002) precedes the hardcoded secret (SEC), while security rules run
 # before semantic ones, so the output order only matches source order if it's sorted.
@@ -30,10 +29,8 @@ PLAYBOOK = """
 
 
 @pytest.fixture
-def build_context(tmp_path: Path) -> BuildContext:
-    pb_path = tmp_path / "pb.yml"
-    _ = pb_path.write_text(PLAYBOOK)
-    return build_pdg(pb_path, [])
+def build_context(make_project: MakeProject) -> BuildContext:
+    return build_pdg(make_project(PLAYBOOK) / "main.yml", [])
 
 
 def codes(build_context: BuildContext, **kwargs: bool) -> list[str]:
@@ -47,8 +44,8 @@ def describe_run_all_checks():
         results = run_all_checks(build_context)
 
         assert [(f.code, str(f.location)) for f in results] == [
-            ("SEM002", "pb.yml:5:9"),
-            ("SEC003", "pb.yml:7:7"),
+            ("SEM002", "main.yml:5:9"),
+            ("SEC003", "main.yml:7:7"),
         ]
 
     def should_only_run_security_rules(build_context: BuildContext):

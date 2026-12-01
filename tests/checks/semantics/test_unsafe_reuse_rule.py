@@ -1,159 +1,112 @@
+# pyright: reportUnusedFunction = false
+
 from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from ._utils import build_graph, run_all_checks, write_yaml
+import pytest
+
+from scansible.checks.semantics.unsafe_reuse_rule import UnsafeReuseRule
 
 if TYPE_CHECKING:
-    from pathlib import Path
+    from .._utils import AssertFindings
 
-
-def test_impure_expression(tmp_path: Path) -> None:
-    pb_path = tmp_path / "pb.yml"
-    write_yaml(
+# FIXME: Findings point at the reused variable's definition, they should point at
+# the usage that reuses it instead.
+CASES = pytest.mark.parametrize(
+    "source",
+    [
         """
-            - hosts: localhost
-              vars:
-                abc: 'test-{{ 9999 | random }}'
-              tasks:
-                - debug:
-                    msg: '{{ abc }}'
-                - debug:
-                    msg: '{{ abc }} 2'
+        - hosts: localhost
+          vars:
+            abc: 'test-{{ 9999 | random }}'
+        #   ^ SEM001: impure expression
+        #        ^ hint
+          tasks:
+            - debug:
+                msg: '{{ abc }}'
+            - debug:
+                msg: '{{ abc }} 2'
         """,
-        pb_path,
-    )
-    ctx = build_graph(pb_path)
-
-    results = run_all_checks(ctx)
-
-    assert results == [
-        (
-            "SEM001",
-            "Potentially unsafe reuse of variable `abc@0` due to an impure expression",
-            "pb.yml:4:17",
-            "pb.yml:4:22",
-        )
-    ]
-
-
-def test_redefined_dependence(tmp_path: Path) -> None:
-    pb_path = tmp_path / "pb.yml"
-    write_yaml(
         """
-            - hosts: localhost
-              vars:
-                abc: 123
-                x: '{{ abc + 5 }}'
-              tasks:
-                - debug:
-                    msg: '{{ x }}'
-                - set_fact:
-                    abc: '{{ 9999 | random }}'
-                  when: abc == 123
-                - debug:
-                    msg: '{{ x }}'
+        - hosts: localhost
+          vars:
+            abc: 123
+            x: '{{ abc + 5 }}'
+        #   ^ SEM001: redefined dependency
+          tasks:
+            - debug:
+                msg: '{{ x }}'
+            - set_fact:
+                abc: '{{ 9999 | random }}'
+        #       ^ hint
+              when: abc == 123
+            - debug:
+                msg: '{{ x }}'
         """,
-        pb_path,
-    )
-    ctx = build_graph(pb_path)
-
-    results = run_all_checks(ctx)
-
-    assert results == [
-        (
-            "SEM001",
-            "Potentially unsafe reuse of variable `x@0` due to a redefined dependency",
-            "pb.yml:5:17",
-            "pb.yml:10:21",
-        )
-    ]
-
-
-def test_no_change(tmp_path: Path) -> None:
-    pb_path = tmp_path / "pb.yml"
-    write_yaml(
+        # x is reused with no redefinition of its dependencies and nothing impure
+        # involved, so the value-version bump alone must not be flagged.
         """
-            - hosts: localhost
-              vars:
-                abc: 123
-                x: '{{ abc + 5 }}'
-              tasks:
-                - debug:
-                    msg: '{{ x }}'
-                - debug:
-                    msg: '{{ x }} again'
+        - hosts: localhost
+          vars:
+            abc: 123
+            x: '{{ abc + 5 }}'
+          tasks:
+            - debug:
+                msg: '{{ x }}'
+            - debug:
+                msg: '{{ x }} again'
         """,
-        pb_path,
-    )
-    ctx = build_graph(pb_path)
-
-    results = run_all_checks(ctx)
-
-    # x is reused with no redefinition of its dependencies and nothing impure
-    # involved, so the value-version bump alone must not be flagged.
-    assert not results
-
-
-def test_eager_impure_dependency_reused(tmp_path: Path) -> None:
-    pb_path = tmp_path / "pb.yml"
-    write_yaml(
+        # abc is set_fact'ed (eager) so its value-version stays constant across
+        # reuses even though it's impure; y's own reuse must not be flagged.
         """
-            - hosts: localhost
-              vars:
-                y: '{{ abc }}'
-              tasks:
-                - set_fact:
-                    abc: '{{ 9999 | random }}'
-                - debug:
-                    msg: '{{ y }}'
-                - debug:
-                    msg: '{{ y }} again'
+        - hosts: localhost
+          vars:
+            y: '{{ abc }}'
+          tasks:
+            - set_fact:
+                abc: '{{ 9999 | random }}'
+            - debug:
+                msg: '{{ y }}'
+            - debug:
+                msg: '{{ y }} again'
         """,
-        pb_path,
-    )
-    ctx = build_graph(pb_path)
-
-    results = run_all_checks(ctx)
-
-    # abc is set_fact'ed (eager) so its value-version stays constant across
-    # reuses even though it's impure; y's own reuse must not be flagged.
-    assert not results
-
-
-def test_lazy_impure_dependency_reused(tmp_path: Path) -> None:
-    pb_path = tmp_path / "pb.yml"
-    write_yaml(
+        # y's initialiser is pure, but it lazily re-evaluates the impure x; the hint
+        # points at x's defining expression.
         """
-            - hosts: localhost
-              vars:
-                x: '{{ 9999 | random }}'
-                y: '{{ x }}'
-              tasks:
-                - debug:
-                    msg: '{{ y }}'
-                - debug:
-                    msg: '{{ y }} again'
+        - hosts: localhost
+          vars:
+            x: '{{ 9999 | random }}'
+        #   ^ SEM001 x: impure expression
+        #      ^ hint x
+        #      ^ hint y
+            y: '{{ x }}'
+        #   ^ SEM001 y: impure expression
+          tasks:
+            - debug:
+                msg: '{{ y }}'
+            - debug:
+                msg: '{{ y }} again'
         """,
-        pb_path,
-    )
-    ctx = build_graph(pb_path)
+        """
+        - hosts: localhost
+          tasks:
+            - debug: msg={{ abc }}
+            - debug: msg={{ abc }}
+        """,
+    ],
+    ids=[
+        "impure_expression",
+        "redefined_dependency",
+        "no_change",
+        "eager_impure_dependency_reused",
+        "lazy_impure_dependency_reused",
+        "undefined_variable",
+    ],
+)
 
-    results = run_all_checks(ctx)
 
-    # y's initialiser is pure, but it lazily re-evaluates the impure x; the hint
-    # points at x's defining expression.
-    assert results == [
-        (
-            "SEM001",
-            "Potentially unsafe reuse of variable `x@0` due to an impure expression",
-            "pb.yml:4:17",
-            "pb.yml:4:20",
-        ),
-        (
-            "SEM001",
-            "Potentially unsafe reuse of variable `y@0` due to an impure expression",
-            "pb.yml:5:17",
-            "pb.yml:4:20",
-        ),
-    ]
+def describe_unsafe_reuse():
+    @CASES
+    def reports_marked_findings(assert_findings: AssertFindings, source: str):
+        assert_findings(UnsafeReuseRule(), source)

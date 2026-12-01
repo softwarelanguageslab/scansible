@@ -23,13 +23,18 @@ class MakeProject(Protocol):
         ...
 
 
+def spec_files(spec: ProjectSpec, *, default_path: str = "main.yml") -> dict[str, str]:
+    """Normalize a project spec to relative path -> dedented content."""
+    files = {default_path: spec} if isinstance(spec, str) else spec
+    return {rel_path: dedent(content) for rel_path, content in files.items()}
+
+
 def write_project(
     root: Path, spec: ProjectSpec, *, default_path: str = "main.yml"
 ) -> Path:
     """Write a project spec under root and return root."""
-    files = {default_path: spec} if isinstance(spec, str) else spec
-    for rel_path, content in files.items():
+    for rel_path, content in spec_files(spec, default_path=default_path).items():
         path = root / rel_path
         path.parent.mkdir(parents=True, exist_ok=True)
-        _ = path.write_text(dedent(content))
+        _ = path.write_text(content)
     return root

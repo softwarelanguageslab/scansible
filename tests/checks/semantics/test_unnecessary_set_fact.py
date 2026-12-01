@@ -1,72 +1,54 @@
+# pyright: reportUnusedFunction = false
+
 from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from ._utils import build_graph, run_all_checks, write_yaml
+import pytest
+
+from scansible.checks.semantics.unnecessary_set_fact import UnnecessarySetFactRule
 
 if TYPE_CHECKING:
-    from pathlib import Path
+    from .._utils import AssertFindings
 
-
-def test_set_fact(tmp_path: Path) -> None:
-    pb_path = tmp_path / "pb.yml"
-    write_yaml(
+CASES = pytest.mark.parametrize(
+    "source",
+    [
         """
-            - hosts: localhost
-              tasks:
-                - set_fact:
-                    abc: 123
-                - debug: msg={{abc}}
+        - hosts: localhost
+          tasks:
+            - set_fact:
+                abc: 123
+        #       ^ SEM002
+            - debug: msg={{abc}}
         """,
-        pb_path,
-    )
-    ctx = build_graph(pb_path)
-
-    results = run_all_checks(ctx)
-
-    assert results == [
-        (
-            "SEM002",
-            "Unnecessary use of set_fact for variable `abc@0`",
-            "pb.yml:5:21",
-            None,
-        )
-    ]
-
-
-def test_set_fact_false_impure(tmp_path: Path) -> None:
-    pb_path = tmp_path / "pb.yml"
-    write_yaml(
         """
-            - hosts: localhost
-              tasks:
-                - set_fact:
-                    abc: '{{ 9999 | random }}'
-                - debug: msg={{abc}}
+        - hosts: localhost
+          tasks:
+            - set_fact:
+                abc: '{{ 9999 | random }}'
+            - debug: msg={{abc}}
         """,
-        pb_path,
-    )
-    ctx = build_graph(pb_path)
-
-    results = run_all_checks(ctx)
-
-    assert not results
-
-
-def test_set_fact_false_impure_conditional(tmp_path: Path) -> None:
-    pb_path = tmp_path / "pb.yml"
-    write_yaml(
         """
-            - hosts: localhost
-              tasks:
-                - set_fact:
-                    abc: 123
-                  when: 9999 | random > 1000
+        - hosts: localhost
+          tasks:
+            - set_fact:
+                abc: 123
+              when: 9999 | random > 1000
         """,
-        pb_path,
-    )
-    ctx = build_graph(pb_path)
+        """
+        - hosts: localhost
+          tasks:
+            - command: echo hello
+              register: abc
+            - debug: msg={{abc}}
+        """,
+    ],
+    ids=["pure", "impure", "impure_condition", "register"],
+)
 
-    results = run_all_checks(ctx)
 
-    assert not results
+def describe_unnecessary_set_fact():
+    @CASES
+    def reports_marked_findings(assert_findings: AssertFindings, source: str):
+        assert_findings(UnnecessarySetFactRule(), source)

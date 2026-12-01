@@ -1,3 +1,5 @@
+# pyright: reportUnusedFunction = false
+
 from __future__ import annotations
 
 from typing import TYPE_CHECKING, final, override
@@ -40,7 +42,7 @@ class _StubRule(GraphDBRule):
 
 def _loc(line: int) -> NodeLocation:
     return NodeLocation(
-        path="pb.yml", start=LineColumn(line, 1), end=LineColumn(line, 2)
+        path="main.yml", start=LineColumn(line, 1), end=LineColumn(line, 2)
     )
 
 
@@ -59,67 +61,59 @@ def _get_location(graph: Graph, node: Node) -> NodeLocation:
         return _StubRule()._get_location(db, node.node_id)  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
 
 
-def _capture_errors() -> tuple[list[str], int]:
+@pytest.fixture
+def logged_errors() -> Iterator[list[str]]:
     messages: list[str] = []
     handler_id = logger.add(lambda m: messages.append(str(m)), level="ERROR")
-    return messages, handler_id
-
-
-@pytest.fixture
-def errors() -> Iterator[list[str]]:
-    messages, handler_id = _capture_errors()
     yield messages
     logger.remove(handler_id)
 
 
-def test_returns_real_location_unchanged() -> None:
-    graph = Graph()
-    var = _variable("a", 3)
-    graph.add_node(var)
+def describe_get_location():
+    def returns_real_location_unchanged():
+        graph = Graph()
+        var = _variable("a", 3)
+        graph.add_node(var)
 
-    assert _get_location(graph, var) == _loc(3)
+        assert _get_location(graph, var) == _loc(3)
 
+    def follows_single_assignment_from_synthetic_node():
+        graph = Graph()
+        lit, var = _literal("x"), _variable("a", 5)
+        graph.add_nodes([lit, var])
+        graph.add_edge(lit, var, DEF)
 
-def test_follows_single_assignment_from_synthetic_node() -> None:
-    graph = Graph()
-    lit, var = _literal("x"), _variable("a", 5)
-    graph.add_nodes([lit, var])
-    graph.add_edge(lit, var, DEF)
+        assert _get_location(graph, lit) == _loc(5)
 
-    assert _get_location(graph, lit) == _loc(5)
+    def follows_chain_of_synthetic_nodes():
+        graph = Graph()
+        expr = Expression(expr="{{ b }}")
+        iv = IntermediateValue(identifier=0)
+        var = _variable("a", 7)
+        graph.add_nodes([expr, iv, var])
+        graph.add_edge(expr, iv, DEF)
+        graph.add_edge(iv, var, DEF)
 
+        assert _get_location(graph, expr) == _loc(7)
 
-def test_follows_chain_of_synthetic_nodes() -> None:
-    graph = Graph()
-    expr = Expression(expr="{{ b }}")
-    iv = IntermediateValue(identifier=0)
-    var = _variable("a", 7)
-    graph.add_nodes([expr, iv, var])
-    graph.add_edge(expr, iv, DEF)
-    graph.add_edge(iv, var, DEF)
+    def unassigned_synthetic_node_stays_synthetic_and_logs(
+        logged_errors: list[str],
+    ):
+        graph = Graph()
+        lit = _literal("x")
+        graph.add_node(lit)
 
-    assert _get_location(graph, expr) == _loc(7)
+        assert _get_location(graph, lit).is_synthetic
+        assert any("is not assigned" in m for m in logged_errors)
 
+    def multiply_assigned_synthetic_node_stays_synthetic_and_logs(
+        logged_errors: list[str],
+    ):
+        graph = Graph()
+        lit, var1, var2 = _literal("x"), _variable("a", 5), _variable("b", 6)
+        graph.add_nodes([lit, var1, var2])
+        graph.add_edge(lit, var1, DEF)
+        graph.add_edge(lit, var2, DEF)
 
-def test_unassigned_synthetic_node_stays_synthetic_and_logs(
-    errors: list[str],
-) -> None:
-    graph = Graph()
-    lit = _literal("x")
-    graph.add_node(lit)
-
-    assert _get_location(graph, lit).is_synthetic
-    assert any("is not assigned" in m for m in errors)
-
-
-def test_multiply_assigned_synthetic_node_stays_synthetic_and_logs(
-    errors: list[str],
-) -> None:
-    graph = Graph()
-    lit, var1, var2 = _literal("x"), _variable("a", 5), _variable("b", 6)
-    graph.add_nodes([lit, var1, var2])
-    graph.add_edge(lit, var1, DEF)
-    graph.add_edge(lit, var2, DEF)
-
-    assert _get_location(graph, lit).is_synthetic
-    assert any("assigned multiple times" in m for m in errors)
+        assert _get_location(graph, lit).is_synthetic
+        assert any("assigned multiple times" in m for m in logged_errors)
