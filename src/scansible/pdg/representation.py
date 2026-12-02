@@ -368,6 +368,9 @@ class Graph:
 
         # Prevent duplicate edges.
         # FIXME: Fix builder to not add duplicate edges instead of dropping them here.
+        # Reproducer: indigo-dc/ansible-role-zabbix-agent@06c8aa6, tasks/main.yml: a `stat`
+        # task, then a conditional `include: install.yaml`, then `include: configure.yaml`
+        # adds the Order edge from `stat` to configure.yaml's first task twice.
         if self.has_edge(n1, n2, edge):
             logger.warning(
                 f"Dropping duplicate edge {edge!r} between {n1!r} and {n2!r}"
