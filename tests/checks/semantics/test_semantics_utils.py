@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+import pytest
+
 from scansible.checks.semantics import utils
 from scansible.checks.semantics.utils import (
     get_all_used_definitions,
@@ -15,713 +17,677 @@ from scansible.checks.semantics.utils import (
     is_pure_expr,
     walk_data_dependencies,
 )
-from scansible.pdg.representation import (
-    Def,
-    Expression,
-    IntermediateValue,
-    Literal,
-    Task,
-    Variable,
-)
-
-from ._utils import build_graph, write_yaml
+from scansible.pdg.representation import Literal, Task
+from tests import graph_pattern as gp
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
-    from pathlib import Path
 
-    import pytest
+    from scansible.pdg.representation import Expression, Graph, Variable
+    from tests._utils import BuildGraph
 
-    from scansible.pdg.representation import Graph
-
-
-def _graph(tmp_path: Path, source: str) -> Graph:
-    pb_path = tmp_path / "pb.yml"
-    write_yaml(source, pb_path)
-    return build_graph(pb_path).graph
+type DefinitionId = tuple[str, int]
 
 
-def _vars(graph: Graph, name: str) -> list[Variable]:
-    return sorted(
-        (n for n in graph.nodes if isinstance(n, Variable) and n.name == name),
-        key=lambda v: (v.version, v.value_version),
-    )
-
-
-def _var(graph: Graph, name: str) -> Variable:
-    return _vars(graph, name)[0]
-
-
-def _expr(graph: Graph, text: str) -> Expression:
-    [expr] = [n for n in graph.nodes if isinstance(n, Expression) and n.expr == text]
-    return expr
-
-
-def _ids(variables: Iterable[Variable]) -> list[tuple[str, int]]:
+def _ids(variables: Iterable[Variable]) -> list[DefinitionId]:
     return sorted(get_definition_id(v) for v in variables)
 
 
-def _register_uses(tmp_path: Path, source: str) -> list[tuple[str, int]]:
-    graph = _graph(tmp_path, source)
-    return sorted(get_register_used_definitions(graph, _var(graph, "res")))
-
-
-def describe_get_register_used_definitions() -> None:
-    def no_references(tmp_path: Path) -> None:
-        uses = _register_uses(
-            tmp_path,
+REGISTER_CASES = pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        (
             """
-                - hosts: localhost
-                  tasks:
-                    - command: echo hello
-                      register: res
+            - hosts: localhost
+              tasks:
+                - command: echo hello
+                  register: res
             """,
-        )
-
-        assert uses == []
-
-    def single_argument_multiple_references(tmp_path: Path) -> None:
-        uses = _register_uses(
-            tmp_path,
+            [],
+        ),
+        (
             """
-                - hosts: localhost
-                  vars:
-                    abc: 1
-                    other: 2
-                  tasks:
-                    - command: echo {{ abc }} {{ other }}
-                      register: res
+            - hosts: localhost
+              vars:
+                abc: 1
+                other: 2
+              tasks:
+                - command: echo {{ abc }} {{ other }}
+                  register: res
             """,
-        )
-
-        assert uses == [("abc", 0), ("other", 0)]
-
-    def multiple_arguments(tmp_path: Path) -> None:
-        uses = _register_uses(
-            tmp_path,
+            [("abc", 0), ("other", 0)],
+        ),
+        (
             """
-                - hosts: localhost
-                  vars:
-                    a: 1
-                    b: 2
-                  tasks:
-                    - copy:
-                        content: '{{ a }}'
-                        dest: '/tmp/{{ b }}'
-                      register: res
+            - hosts: localhost
+              vars:
+                a: 1
+                b: 2
+              tasks:
+                - copy:
+                    content: '{{ a }}'
+                    dest: '/tmp/{{ b }}'
+                  register: res
             """,
-        )
-
-        assert uses == [("a", 0), ("b", 0)]
-
-    def includes_transitive_references(tmp_path: Path) -> None:
-        uses = _register_uses(
-            tmp_path,
+            [("a", 0), ("b", 0)],
+        ),
+        (
             """
-                - hosts: localhost
-                  vars:
-                    a: 1
-                    b: '{{ a }}'
-                  tasks:
-                    - command: echo {{ b }}
-                      register: res
+            - hosts: localhost
+              vars:
+                a: 1
+                b: '{{ a }}'
+              tasks:
+                - command: echo {{ b }}
+                  register: res
             """,
-        )
-
-        assert uses == [("a", 0), ("b", 0)]
-
-    def includes_loop_variable_in_arguments(tmp_path: Path) -> None:
-        uses = _register_uses(
-            tmp_path,
+            [("a", 0), ("b", 0)],
+        ),
+        (
             """
-                - hosts: localhost
-                  vars:
-                    prefix: x
-                  tasks:
-                    - command: echo {{ prefix }} {{ item }}
-                      loop: [1, 2]
-                      register: res
+            - hosts: localhost
+              vars:
+                prefix: x
+              tasks:
+                - command: echo {{ prefix }} {{ item }}
+                  loop: [1, 2]
+                  register: res
             """,
-        )
-
-        assert uses == [("item", 0), ("prefix", 0)]
-
-    def includes_loop_expression(tmp_path: Path) -> None:
-        uses = _register_uses(
-            tmp_path,
+            [("item", 0), ("prefix", 0)],
+        ),
+        (
             """
-                - hosts: localhost
-                  vars:
-                    items_list: [1, 2]
-                  tasks:
-                    - command: echo hello
-                      loop: '{{ items_list }}'
-                      register: res
+            - hosts: localhost
+              vars:
+                items_list: [1, 2]
+              tasks:
+                - command: echo hello
+                  loop: '{{ items_list }}'
+                  register: res
             """,
-        )
-
-        assert uses == [("items_list", 0)]
-
-    def includes_when_expression(tmp_path: Path) -> None:
-        uses = _register_uses(
-            tmp_path,
+            [("items_list", 0)],
+        ),
+        (
             """
-                - hosts: localhost
-                  vars:
-                    flag: true
-                  tasks:
-                    - command: echo hello
-                      when: flag
-                      register: res
+            - hosts: localhost
+              vars:
+                flag: true
+              tasks:
+                - command: echo hello
+                  when: flag
+                  register: res
             """,
-        )
-
-        assert uses == [("flag", 0)]
-
-    def includes_all_when_expressions(tmp_path: Path) -> None:
-        uses = _register_uses(
-            tmp_path,
+            [("flag", 0)],
+        ),
+        (
             """
-                - hosts: localhost
-                  vars:
-                    a: true
-                    b: true
-                  tasks:
-                    - command: echo hello
-                      when:
-                        - a
-                        - b
-                      register: res
+            - hosts: localhost
+              vars:
+                a: true
+                b: true
+              tasks:
+                - command: echo hello
+                  when:
+                    - a
+                    - b
+                  register: res
             """,
-        )
-
-        assert uses == [("a", 0), ("b", 0)]
-
-    def ignores_literal_when(tmp_path: Path) -> None:
-        uses = _register_uses(
-            tmp_path,
+            [("a", 0), ("b", 0)],
+        ),
+        (
             """
-                - hosts: localhost
-                  tasks:
-                    - command: echo hello
-                      when: true
-                      register: res
+            - hosts: localhost
+              tasks:
+                - command: echo hello
+                  when: true
+                  register: res
             """,
-        )
-
-        assert uses == []
-
-    def combines_arguments_loop_and_when(tmp_path: Path) -> None:
-        uses = _register_uses(
-            tmp_path,
+            [],
+        ),
+        (
             """
-                - hosts: localhost
-                  vars:
-                    arg: x
-                    items_list: [1, 2]
-                    flag: true
-                  tasks:
-                    - command: echo {{ arg }}
-                      loop: '{{ items_list }}'
-                      when: flag
-                      register: res
+            - hosts: localhost
+              vars:
+                arg: x
+                items_list: [1, 2]
+                flag: true
+              tasks:
+                - command: echo {{ arg }}
+                  loop: '{{ items_list }}'
+                  when: flag
+                  register: res
             """,
-        )
-
-        assert uses == [("arg", 0), ("flag", 0), ("items_list", 0)]
-
-    def picks_up_redefined_version(tmp_path: Path) -> None:
-        uses = _register_uses(
-            tmp_path,
+            [("arg", 0), ("flag", 0), ("items_list", 0)],
+        ),
+        (
             """
-                - hosts: localhost
-                  vars:
-                    abc: 1
-                  tasks:
-                    - set_fact:
-                        abc: 2
-                    - command: echo {{ abc }}
-                      register: res
+            - hosts: localhost
+              vars:
+                abc: 1
+              tasks:
+                - set_fact:
+                    abc: 2
+                - command: echo {{ abc }}
+                  register: res
             """,
-        )
-
-        assert uses == [("abc", 1)]
-
-
-def describe_get_def_expression() -> None:
-    def variable_defined_by_template(tmp_path: Path) -> None:
-        graph = _graph(
-            tmp_path,
-            """
-                - hosts: localhost
-                  vars:
-                    x: 1
-                    a: '{{ x }}'
-                  tasks:
-                    - debug: msg={{ a }}
-            """,
-        )
-
-        assert get_def_expression(graph, _var(graph, "a")) == _expr(graph, "{{ x }}")
-
-    def intermediate_value(tmp_path: Path) -> None:
-        graph = _graph(
-            tmp_path,
-            """
-                - hosts: localhost
-                  vars:
-                    x: 1
-                    a: '{{ x }}'
-                  tasks:
-                    - debug: msg={{ a }}
-            """,
-        )
-        [iv] = graph.get_predecessors(
-            _var(graph, "a"), node_type=IntermediateValue, edge_type=Def
-        )
-
-        assert get_def_expression(graph, iv) == _expr(graph, "{{ x }}")
-
-    def variable_defined_by_literal(tmp_path: Path) -> None:
-        graph = _graph(
-            tmp_path,
-            """
-                - hosts: localhost
-                  vars:
-                    x: 1
-                  tasks:
-                    - debug: msg={{ x }}
-            """,
-        )
-
-        assert get_def_expression(graph, _var(graph, "x")) is None
-
-    def registered_variable(tmp_path: Path) -> None:
-        graph = _graph(
-            tmp_path,
-            """
-                - hosts: localhost
-                  tasks:
-                    - command: echo {{ 1 }}
-                      register: res
-            """,
-        )
-
-        assert get_def_expression(graph, _var(graph, "res")) is None
+            [("abc", 1)],
+        ),
+    ],
+    ids=[
+        "no_references",
+        "single_argument_multiple_references",
+        "multiple_arguments",
+        "transitive_references",
+        "loop_variable_in_arguments",
+        "loop_expression",
+        "when_expression",
+        "all_when_expressions",
+        "literal_when",
+        "arguments_loop_and_when",
+        "redefined_version",
+    ],
+)
 
 
-def describe_get_var_origin() -> None:
-    def registered_variable_is_task(tmp_path: Path) -> None:
-        graph = _graph(
-            tmp_path,
-            """
-                - hosts: localhost
-                  tasks:
-                    - command: echo hello
-                      register: res
-            """,
-        )
+def describe_get_register_used_definitions():
+    @REGISTER_CASES
+    def collects_used_definitions(
+        build_graph: BuildGraph, source: str, expected: list[DefinitionId]
+    ):
+        graph = build_graph(source)
 
-        origin = get_var_origin(graph, _var(graph, "res"))
+        uses = get_register_used_definitions(graph, gp.find_node(graph, gp.Var("res")))
 
+        assert sorted(uses) == expected
+
+
+def describe_get_def_expression():
+    def variable_defined_by_template(build_graph: BuildGraph):
+        source = """
+            - hosts: localhost
+              vars:
+                x: 1
+                a: '{{ x }}'
+              tasks:
+                - debug: msg={{ a }}
+        """
+        graph = build_graph(source)
+        a = gp.find_node(graph, gp.Var("a"))
+        template = gp.find_node(graph, gp.Expr("{{ x }}"))
+
+        assert get_def_expression(graph, a) == template
+
+    def intermediate_value(build_graph: BuildGraph):
+        source = """
+            - hosts: localhost
+              vars:
+                x: 1
+                a: '{{ x }}'
+              tasks:
+                - debug: msg={{ a }}
+        """
+        graph = build_graph(source)
+        value = gp.IV()
+        _ = value.DEF.Var("a")
+        template = gp.find_node(graph, gp.Expr("{{ x }}"))
+
+        assert get_def_expression(graph, gp.find_node(graph, value)) == template
+
+    def variable_defined_by_literal(build_graph: BuildGraph):
+        source = """
+            - hosts: localhost
+              vars:
+                x: 1
+              tasks:
+                - debug: msg={{ x }}
+        """
+        graph = build_graph(source)
+
+        assert get_def_expression(graph, gp.find_node(graph, gp.Var("x"))) is None
+
+    def registered_variable(build_graph: BuildGraph):
+        source = """
+            - hosts: localhost
+              tasks:
+                - command: echo {{ 1 }}
+                  register: res
+        """
+        graph = build_graph(source)
+
+        assert get_def_expression(graph, gp.find_node(graph, gp.Var("res"))) is None
+
+
+def describe_get_var_origin():
+    def registered_variable_is_task(build_graph: BuildGraph):
+        source = """
+            - hosts: localhost
+              tasks:
+                - command: echo hello
+                  register: res
+        """
+        graph = build_graph(source)
+
+        origin = get_var_origin(graph, gp.find_node(graph, gp.Var("res")))
         assert isinstance(origin, Task)
         assert origin.action == "command"
 
-    def literal(tmp_path: Path) -> None:
-        graph = _graph(
-            tmp_path,
+    def literal(build_graph: BuildGraph):
+        source = """
+            - hosts: localhost
+              vars:
+                x: 1
+              tasks:
+                - debug: msg={{ x }}
+        """
+        graph = build_graph(source)
+        x = gp.find_node(graph, gp.Var("x"))
+
+        assert isinstance(get_var_origin(graph, x), Literal)
+
+    def template(build_graph: BuildGraph):
+        source = """
+            - hosts: localhost
+              tasks:
+                - set_fact:
+                    a: '{{ 1 + 1 }}'
+                - debug: msg={{ a }}
+        """
+        graph = build_graph(source)
+        a = gp.find_node(graph, gp.Var("a"))
+        template = gp.find_node(graph, gp.Expr("{{ 1 + 1 }}"))
+
+        assert get_var_origin(graph, a) == template
+
+    def undefined(build_graph: BuildGraph):
+        source = """
+            - hosts: localhost
+              tasks:
+                - debug: msg={{ missing }}
+        """
+        graph = build_graph(source)
+
+        assert get_var_origin(graph, gp.find_node(graph, gp.Var("missing"))) is None
+
+
+DEF_CONDITION_CASES = pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        (
             """
-                - hosts: localhost
-                  vars:
-                    x: 1
-                  tasks:
-                    - debug: msg={{ x }}
+            - hosts: localhost
+              tasks:
+                - set_fact:
+                    a: 1
+                - debug: msg={{ a }}
             """,
-        )
-
-        assert isinstance(get_var_origin(graph, _var(graph, "x")), Literal)
-
-    def template(tmp_path: Path) -> None:
-        graph = _graph(
-            tmp_path,
+            [],
+        ),
+        (
             """
-                - hosts: localhost
-                  tasks:
-                    - set_fact:
-                        a: '{{ 1 + 1 }}'
-                    - debug: msg={{ a }}
+            - hosts: localhost
+              vars:
+                flag: true
+              tasks:
+                - set_fact:
+                    a: 1
+                  when: flag
+                - debug: msg={{ a }}
             """,
-        )
-
-        assert get_var_origin(graph, _var(graph, "a")) == _expr(graph, "{{ 1 + 1 }}")
-
-    def undefined(tmp_path: Path) -> None:
-        graph = _graph(
-            tmp_path,
+            ["flag"],
+        ),
+        (
             """
-                - hosts: localhost
-                  tasks:
-                    - debug: msg={{ missing }}
+            - hosts: localhost
+              vars:
+                flag: true
+                x: 1
+              tasks:
+                - set_fact:
+                    a: 1
+                  when: [flag, x == 1]
+                - debug: msg={{ a }}
             """,
-        )
-
-        assert get_var_origin(graph, _var(graph, "missing")) is None
-
-
-def describe_get_def_conditions() -> None:
-    def unconditional(tmp_path: Path) -> None:
-        graph = _graph(
-            tmp_path,
+            ["flag", "x == 1"],
+        ),
+        (
             """
-                - hosts: localhost
-                  tasks:
-                    - set_fact:
-                        a: 1
-                    - debug: msg={{ a }}
+            - hosts: localhost
+              tasks:
+                - set_fact:
+                    a: 1
+                  when: true
+                - debug: msg={{ a }}
             """,
-        )
-
-        assert get_def_conditions(graph, _var(graph, "a")) == []
-
-    def single_condition(tmp_path: Path) -> None:
-        graph = _graph(
-            tmp_path,
-            """
-                - hosts: localhost
-                  vars:
-                    flag: true
-                  tasks:
-                    - set_fact:
-                        a: 1
-                      when: flag
-                    - debug: msg={{ a }}
-            """,
-        )
-
-        conds = get_def_conditions(graph, _var(graph, "a"))
-
-        assert [c.expr for c in conds] == ["flag"]
-
-    def multiple_conditions(tmp_path: Path) -> None:
-        graph = _graph(
-            tmp_path,
-            """
-                - hosts: localhost
-                  vars:
-                    flag: true
-                    x: 1
-                  tasks:
-                    - set_fact:
-                        a: 1
-                      when: [flag, x == 1]
-                    - debug: msg={{ a }}
-            """,
-        )
-
-        conds = get_def_conditions(graph, _var(graph, "a"))
-
-        assert sorted(c.expr for c in conds) == ["flag", "x == 1"]
-
-    def skips_literal_condition(tmp_path: Path) -> None:
-        graph = _graph(
-            tmp_path,
-            """
-                - hosts: localhost
-                  tasks:
-                    - set_fact:
-                        a: 1
-                      when: true
-                    - debug: msg={{ a }}
-            """,
-        )
-
-        assert get_def_conditions(graph, _var(graph, "a")) == []
+            [],
+        ),
+    ],
+    ids=[
+        "unconditional",
+        "single_condition",
+        "multiple_conditions",
+        "literal_condition",
+    ],
+)
 
 
-def describe_get_definition_id() -> None:
-    def ignores_value_version(tmp_path: Path) -> None:
-        graph = _graph(
-            tmp_path,
-            """
-                - hosts: localhost
-                  vars:
-                    x: 1
-                  tasks:
-                    - debug: msg={{ x }}
-                    - debug: msg={{ x }}
-            """,
-        )
-        first, second = _vars(graph, "x")
+def describe_get_def_conditions():
+    @DEF_CONDITION_CASES
+    def collects_condition_expressions(
+        build_graph: BuildGraph, source: str, expected: list[str]
+    ):
+        graph = build_graph(source)
 
+        conditions = get_def_conditions(graph, gp.find_node(graph, gp.Var("a")))
+
+        assert sorted(c.expr for c in conditions) == expected
+
+
+def describe_get_definition_id():
+    def ignores_value_version(build_graph: BuildGraph):
+        source = """
+            - hosts: localhost
+              vars:
+                x: 1
+              tasks:
+                - debug: msg={{ x }}
+                - debug: msg={{ x }}
+        """
+        graph = build_graph(source)
+
+        first, second = gp.find_nodes(graph, gp.Var("x"))
         assert first.value_version != second.value_version
         assert get_definition_id(first) == get_definition_id(second) == ("x", 0)
 
-    def distinguishes_versions(tmp_path: Path) -> None:
-        graph = _graph(
-            tmp_path,
+    def distinguishes_versions(build_graph: BuildGraph):
+        source = """
+            - hosts: localhost
+              tasks:
+                - set_fact:
+                    a: 1
+                - debug: msg={{ a }}
+                - set_fact:
+                    a: 2
+                - debug: msg={{ a }}
+        """
+        graph = build_graph(source)
+
+        assert _ids(gp.find_nodes(graph, gp.Var("a"))) == [("a", 0), ("a", 1)]
+
+
+CONDITION_USE_CASES = pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        (
             """
-                - hosts: localhost
-                  tasks:
-                    - set_fact:
-                        a: 1
-                    - debug: msg={{ a }}
-                    - set_fact:
-                        a: 2
-                    - debug: msg={{ a }}
+            - hosts: localhost
+              tasks:
+                - set_fact:
+                    a: 1
+                - debug: msg={{ a }}
             """,
-        )
-
-        assert _ids(_vars(graph, "a")) == [("a", 0), ("a", 1)]
-
-
-def describe_get_condition_used_definitions() -> None:
-    def unconditional(tmp_path: Path) -> None:
-        graph = _graph(
-            tmp_path,
+            set[DefinitionId](),
+        ),
+        (
             """
-                - hosts: localhost
-                  tasks:
-                    - set_fact:
-                        a: 1
-                    - debug: msg={{ a }}
+            - hosts: localhost
+              vars:
+                x: 1
+                flag: '{{ x == 1 }}'
+                other: true
+              tasks:
+                - set_fact:
+                    a: 1
+                  when: [flag, other]
+                - debug: msg={{ a }}
             """,
-        )
+            {("flag", 0), ("other", 0), ("x", 0)},
+        ),
+    ],
+    ids=["unconditional", "transitive_uses"],
+)
 
-        assert get_condition_used_definitions(graph, _var(graph, "a")) == set()
 
-    def includes_transitive_uses(tmp_path: Path) -> None:
-        graph = _graph(
-            tmp_path,
+def describe_get_condition_used_definitions():
+    @CONDITION_USE_CASES
+    def collects_used_definitions(
+        build_graph: BuildGraph, source: str, expected: set[DefinitionId]
+    ):
+        graph = build_graph(source)
+
+        uses = get_condition_used_definitions(graph, gp.find_node(graph, gp.Var("a")))
+
+        assert uses == expected
+
+
+USED_VARIABLE_CASES = pytest.mark.parametrize(
+    ("source", "expr", "expected"),
+    [
+        (
             """
-                - hosts: localhost
-                  vars:
-                    x: 1
-                    flag: '{{ x == 1 }}'
-                    other: true
-                  tasks:
-                    - set_fact:
-                        a: 1
-                      when: [flag, other]
-                    - debug: msg={{ a }}
+            - hosts: localhost
+              tasks:
+                - debug: msg={{ 1 + 1 }}
             """,
-        )
-
-        assert get_condition_used_definitions(graph, _var(graph, "a")) == {
-            ("flag", 0),
-            ("other", 0),
-            ("x", 0),
-        }
-
-
-def describe_get_used_variables() -> None:
-    def no_variables(tmp_path: Path) -> None:
-        graph = _graph(
-            tmp_path,
+            "{{ 1 + 1 }}",
+            [],
+        ),
+        (
             """
-                - hosts: localhost
-                  tasks:
-                    - debug: msg={{ 1 + 1 }}
+            - hosts: localhost
+              vars:
+                x: 1
+                a: '{{ x }}'
+                b: 2
+              tasks:
+                - debug: msg='{{ a }} {{ b }}'
             """,
-        )
+            "{{ a }} {{ b }}",
+            [("a", 0), ("b", 0)],
+        ),
+    ],
+    ids=["no_variables", "only_direct_uses"],
+)
 
-        assert get_used_variables(graph, _expr(graph, "{{ 1 + 1 }}")) == []
 
-    def only_direct_uses(tmp_path: Path) -> None:
-        graph = _graph(
-            tmp_path,
+def describe_get_used_variables():
+    @USED_VARIABLE_CASES
+    def collects_direct_uses(
+        build_graph: BuildGraph, source: str, expr: str, expected: list[DefinitionId]
+    ):
+        graph = build_graph(source)
+
+        uses = get_used_variables(graph, gp.find_node(graph, gp.Expr(expr)))
+
+        assert _ids(uses) == expected
+
+
+ALL_USE_CASES = pytest.mark.parametrize(
+    ("source", "expr", "expected"),
+    [
+        (
             """
-                - hosts: localhost
-                  vars:
-                    x: 1
-                    a: '{{ x }}'
-                    b: 2
-                  tasks:
-                    - debug: msg='{{ a }} {{ b }}'
+            - hosts: localhost
+              tasks:
+                - debug: msg={{ 1 + 1 }}
             """,
-        )
-
-        uses = get_used_variables(graph, _expr(graph, "{{ a }} {{ b }}"))
-
-        assert _ids(uses) == [("a", 0), ("b", 0)]
-
-
-def describe_get_all_used_definitions() -> None:
-    def no_variables(tmp_path: Path) -> None:
-        graph = _graph(
-            tmp_path,
+            "{{ 1 + 1 }}",
+            set[DefinitionId](),
+        ),
+        (
             """
-                - hosts: localhost
-                  tasks:
-                    - debug: msg={{ 1 + 1 }}
+            - hosts: localhost
+              vars:
+                x: 1
+                a: '{{ x }}'
+                b: '{{ a }}'
+              tasks:
+                - debug: msg={{ b }}
             """,
-        )
-
-        assert get_all_used_definitions(graph, _expr(graph, "{{ 1 + 1 }}")) == set()
-
-    def includes_transitive_uses(tmp_path: Path) -> None:
-        graph = _graph(
-            tmp_path,
+            "{{ b }}",
+            {("a", 0), ("b", 0), ("x", 0)},
+        ),
+        (
             """
-                - hosts: localhost
-                  vars:
-                    x: 1
-                    a: '{{ x }}'
-                    b: '{{ a }}'
-                  tasks:
-                    - debug: msg={{ b }}
+            - hosts: localhost
+              vars:
+                x: 1
+              tasks:
+                - command: echo {{ x }}
+                  register: res
+                - debug: msg={{ res }}
             """,
-        )
+            "{{ res }}",
+            {("res", 0)},
+        ),
+    ],
+    ids=["no_variables", "transitive_uses", "stops_at_registered_variable"],
+)
 
-        uses = get_all_used_definitions(graph, _expr(graph, "{{ b }}"))
 
-        assert uses == {("a", 0), ("b", 0), ("x", 0)}
+def describe_get_all_used_definitions():
+    @ALL_USE_CASES
+    def collects_transitive_uses(
+        build_graph: BuildGraph, source: str, expr: str, expected: set[DefinitionId]
+    ):
+        graph = build_graph(source)
 
-    def merges_value_versions_of_shared_dependency(tmp_path: Path) -> None:
+        uses = get_all_used_definitions(graph, gp.find_node(graph, gp.Expr(expr)))
+
+        assert uses == expected
+
+    def merges_value_versions_of_shared_dependency(build_graph: BuildGraph):
         # `a` and `b` are lazily evaluated, so each reaches `x` through a different
         # value version node of the same definition.
-        graph = _graph(
-            tmp_path,
-            """
-                - hosts: localhost
-                  vars:
-                    x: 1
-                    a: '{{ x }}'
-                    b: '{{ x + 1 }}'
-                  tasks:
-                    - debug: msg='{{ a }} {{ b }}'
-            """,
+        source = """
+            - hosts: localhost
+              vars:
+                x: 1
+                a: '{{ x }}'
+                b: '{{ x + 1 }}'
+              tasks:
+                - debug: msg='{{ a }} {{ b }}'
+        """
+        graph = build_graph(source)
+
+        uses = get_all_used_definitions(
+            graph, gp.find_node(graph, gp.Expr("{{ a }} {{ b }}"))
         )
 
-        uses = get_all_used_definitions(graph, _expr(graph, "{{ a }} {{ b }}"))
-
-        assert len(_vars(graph, "x")) > 1
+        assert len(gp.find_nodes(graph, gp.Var("x"))) > 1
         assert uses == {("a", 0), ("b", 0), ("x", 0)}
 
-    def stops_at_registered_variable(tmp_path: Path) -> None:
-        graph = _graph(
-            tmp_path,
+
+PURITY_CASES = pytest.mark.parametrize(
+    ("source", "expr", "expected"),
+    [
+        (
             """
-                - hosts: localhost
-                  vars:
-                    x: 1
-                  tasks:
-                    - command: echo {{ x }}
-                      register: res
-                    - debug: msg={{ res }}
+            - hosts: localhost
+              tasks:
+                - debug: msg={{ now() }}
             """,
-        )
-
-        uses = get_all_used_definitions(graph, _expr(graph, "{{ res }}"))
-
-        assert uses == {("res", 0)}
-
-
-def describe_is_pure_expr() -> None:
-    def impure_expression(tmp_path: Path) -> None:
-        graph = _graph(
-            tmp_path,
+            "{{ now() }}",
+            False,
+        ),
+        (
             """
-                - hosts: localhost
-                  tasks:
-                    - debug: msg={{ now() }}
+            - hosts: localhost
+              vars:
+                x: 1
+              tasks:
+                - debug: msg={{ x }}
             """,
-        )
-
-        assert not is_pure_expr(graph, _expr(graph, "{{ now() }}"))
-
-    def pure_without_dependencies(tmp_path: Path) -> None:
-        graph = _graph(
-            tmp_path,
+            "{{ x }}",
+            True,
+        ),
+        (
             """
-                - hosts: localhost
-                  vars:
-                    x: 1
-                  tasks:
-                    - debug: msg={{ x }}
+            - hosts: localhost
+              vars:
+                x: 1
+                a: '{{ x + 1 }}'
+                b: '{{ a }}'
+              tasks:
+                - debug: msg={{ b }}
             """,
-        )
-
-        assert is_pure_expr(graph, _expr(graph, "{{ x }}"))
-
-    def pure_dependency_chain(tmp_path: Path) -> None:
-        graph = _graph(
-            tmp_path,
+            "{{ b }}",
+            True,
+        ),
+        (
             """
-                - hosts: localhost
-                  vars:
-                    x: 1
-                    a: '{{ x + 1 }}'
-                    b: '{{ a }}'
-                  tasks:
-                    - debug: msg={{ b }}
+            - hosts: localhost
+              vars:
+                t: '{{ now() }}'
+                a: '{{ t }}'
+              tasks:
+                - debug: msg={{ a }}
             """,
-        )
-
-        assert is_pure_expr(graph, _expr(graph, "{{ b }}"))
-
-    def impure_transitive_dependency(tmp_path: Path) -> None:
-        graph = _graph(
-            tmp_path,
-            """
-                - hosts: localhost
-                  vars:
-                    t: '{{ now() }}'
-                    a: '{{ t }}'
-                  tasks:
-                    - debug: msg={{ a }}
-            """,
-        )
-
-        assert not is_pure_expr(graph, _expr(graph, "{{ a }}"))
-
-    def ignores_set_fact_dependency(tmp_path: Path) -> None:
+            "{{ a }}",
+            False,
+        ),
         # set_fact evaluates `now()` once, so the fact's value itself is fixed.
-        graph = _graph(
-            tmp_path,
+        (
             """
-                - hosts: localhost
-                  tasks:
-                    - set_fact:
-                        t: '{{ now() }}'
-                    - debug: msg={{ t }}
+            - hosts: localhost
+              tasks:
+                - set_fact:
+                    t: '{{ now() }}'
+                - debug: msg={{ t }}
             """,
+            "{{ t }}",
+            True,
+        ),
+    ],
+    ids=[
+        "impure_expression",
+        "pure_without_dependencies",
+        "pure_dependency_chain",
+        "impure_transitive_dependency",
+        "ignores_set_fact_dependency",
+    ],
+)
+
+
+def describe_is_pure_expr():
+    @PURITY_CASES
+    def follows_data_dependencies(
+        build_graph: BuildGraph, source: str, expr: str, expected: bool
+    ):
+        graph = build_graph(source)
+
+        assert is_pure_expr(graph, gp.find_node(graph, gp.Expr(expr))) is expected
+
+
+def describe_walk_data_dependencies():
+    def impure_root_without_dependencies(build_graph: BuildGraph):
+        source = """
+            - hosts: localhost
+              tasks:
+                - debug: msg={{ now() }}
+        """
+        graph = build_graph(source)
+
+        walk = walk_data_dependencies(
+            graph, gp.find_node(graph, gp.Expr("{{ now() }}"))
         )
-
-        assert is_pure_expr(graph, _expr(graph, "{{ t }}"))
-
-
-def describe_walk_data_dependencies() -> None:
-    def impure_root_without_dependencies(tmp_path: Path) -> None:
-        graph = _graph(
-            tmp_path,
-            """
-                - hosts: localhost
-                  tasks:
-                    - debug: msg={{ now() }}
-            """,
-        )
-
-        walk = walk_data_dependencies(graph, _expr(graph, "{{ now() }}"))
 
         assert not walk.root_is_pure
         assert walk.used_definitions == {}
         assert walk.definition_is_pure == {}
 
-    def records_transitive_definitions_and_purity(tmp_path: Path) -> None:
-        graph = _graph(
-            tmp_path,
-            """
-                - hosts: localhost
-                  vars:
-                    x: 1
-                    t: '{{ now() }}'
-                    a: '{{ t }} {{ x }}'
-                  tasks:
-                    - debug: msg={{ a }}
-            """,
-        )
+    def records_transitive_definitions_and_purity(build_graph: BuildGraph):
+        source = """
+            - hosts: localhost
+              vars:
+                x: 1
+                t: '{{ now() }}'
+                a: '{{ t }} {{ x }}'
+              tasks:
+                - debug: msg={{ a }}
+        """
+        graph = build_graph(source)
 
-        walk = walk_data_dependencies(graph, _expr(graph, "{{ a }}"))
+        walk = walk_data_dependencies(graph, gp.find_node(graph, gp.Expr("{{ a }}")))
 
         assert walk.root_is_pure
         assert {
@@ -730,25 +696,23 @@ def describe_walk_data_dependencies() -> None:
         assert walk.definition_is_pure == {"a": True, "t": False, "x": True}
 
     def visits_shared_dependency_once(
-        tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
+        build_graph: BuildGraph, monkeypatch: pytest.MonkeyPatch
+    ):
         # Eager set_fact definitions share one expression node between all uses,
         # unlike lazy play vars, which are re-evaluated per use.
-        graph = _graph(
-            tmp_path,
-            """
-                - hosts: localhost
-                  vars:
-                    x: 1
-                  tasks:
-                    - set_fact:
-                        y: '{{ x + 1 }}'
-                    - set_fact:
-                        a: '{{ y }}'
-                        b: '{{ y }} {{ y }}'
-                    - debug: msg='{{ a }} {{ b }}'
-            """,
-        )
+        source = """
+            - hosts: localhost
+              vars:
+                x: 1
+              tasks:
+                - set_fact:
+                    y: '{{ x + 1 }}'
+                - set_fact:
+                    a: '{{ y }}'
+                    b: '{{ y }} {{ y }}'
+                - debug: msg='{{ a }} {{ b }}'
+        """
+        graph = build_graph(source)
         visited: list[str] = []
 
         def spy(graph: Graph, expr: Expression) -> list[Variable]:
@@ -757,7 +721,9 @@ def describe_walk_data_dependencies() -> None:
 
         monkeypatch.setattr(utils, "get_used_variables", spy)
 
-        walk = walk_data_dependencies(graph, _expr(graph, "{{ a }} {{ b }}"))
+        walk = walk_data_dependencies(
+            graph, gp.find_node(graph, gp.Expr("{{ a }} {{ b }}"))
+        )
 
         assert visited.count("{{ x + 1 }}") == 1
         assert set(walk.used_definitions) == {"a", "b", "x", "y"}

@@ -8,6 +8,8 @@ if TYPE_CHECKING:
     from collections.abc import Mapping
     from pathlib import Path
 
+    from scansible.pdg import Graph
+
 #: Source for a test project: a single file's content, or relative path -> content.
 type ProjectSpec = str | Mapping[str, str]
 
@@ -20,6 +22,14 @@ class MakeProject(Protocol):
 
         A string spec is written to default_path. Contents are dedented.
         """
+        ...
+
+
+class BuildGraph(Protocol):
+    """Type of the `build_graph` fixture."""
+
+    def __call__(self, spec: ProjectSpec, *, path: str = "main.yml") -> Graph:
+        """Write spec as a project and build the PDG of the file at path."""
         ...
 
 

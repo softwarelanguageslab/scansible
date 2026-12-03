@@ -5,6 +5,7 @@ from typing import TYPE_CHECKING
 import pytest
 
 from scansible.console import configure_logging
+from scansible.pdg import build_pdg
 from tests._utils import write_project
 from tests.graph_matchers import create_graph
 
@@ -13,7 +14,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from scansible.pdg import Graph
-    from tests._utils import MakeProject, ProjectSpec
+    from tests._utils import BuildGraph, MakeProject, ProjectSpec
 
 configure_logging("DEBUG")
 
@@ -49,3 +50,11 @@ def make_project(tmp_path: Path) -> MakeProject:
         return write_project(tmp_path, spec, default_path=default_path)
 
     return make
+
+
+@pytest.fixture
+def build_graph(make_project: MakeProject) -> BuildGraph:
+    def build(spec: ProjectSpec, *, path: str = "main.yml") -> Graph:
+        return build_pdg(make_project(spec, default_path=path) / path, []).graph
+
+    return build

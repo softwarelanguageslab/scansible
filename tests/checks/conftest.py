@@ -7,23 +7,21 @@ import pytest
 from scansible.checks.base import CheckContext
 from scansible.checks.security.db import GraphDatabase
 from scansible.checks.security.rules.base import GraphDBRule
-from scansible.pdg import build_pdg
 from tests._utils import spec_files
 
 from ._utils import parse_markers, simplify
 
 if TYPE_CHECKING:
     from scansible.checks.base import RuleBase
-    from tests._utils import MakeProject, ProjectSpec
+    from tests._utils import BuildGraph, ProjectSpec
 
     from ._utils import AssertFindings
 
 
 @pytest.fixture
-def assert_findings(make_project: MakeProject) -> AssertFindings:
+def assert_findings(build_graph: BuildGraph) -> AssertFindings:
     def check(rule: RuleBase, spec: ProjectSpec, *, path: str = "main.yml") -> None:
-        root = make_project(spec, default_path=path)
-        graph = build_pdg(root / path, []).graph
+        graph = build_graph(spec, path=path)
         if isinstance(rule, GraphDBRule):
             with GraphDatabase(graph) as db:
                 findings = rule.check(CheckContext(graph, db))
