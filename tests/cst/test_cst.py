@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
-from typing import Any, cast
+from typing import TYPE_CHECKING, Any, cast
 
 import io
 import math
 from pathlib import Path
+from textwrap import dedent
 
 import pytest
 from loguru import logger
@@ -19,6 +20,7 @@ from scansible.cst import (
     YamlFloat,
     YamlInt,
     YamlMap,
+    YamlNode,
     YamlNone,
     YamlSeq,
     YamlStr,
@@ -29,13 +31,16 @@ from scansible.cst import (
 from scansible.cst.constructor import CustomYAML
 from scansible.utils import ProjectPath
 
+if TYPE_CHECKING:
+    from tests._utils import MakeProject
+
 
 def load(source: str, file_name: str = "test.yml") -> Any:
-    """Helper to parse a YAML string directly.
+    """Helper to parse a dedented YAML string directly.
 
     Returning Any to avoid type checking warnings in the tests.
     """
-    return CustomYAML(file_name).load(io.StringIO(source))  # pyright: ignore[reportUnknownMemberType]
+    return CustomYAML(file_name).load(io.StringIO(dedent(source)))  # pyright: ignore[reportUnknownMemberType]
 
 
 def describe_scalars():
@@ -56,12 +61,18 @@ def describe_scalars():
             assert result.__location__.path == "test.yml"
 
         def preserves_multiline_location_for_block_literals():
-            result = load("key: |\n  line1\n  line2\n")["key"]
+            source = """
+                key: |
+                  line1
+                  line2
+            """
+
+            result = load(source)["key"]
 
             assert isinstance(result, YamlStr)
             assert result == "line1\nline2\n"
-            assert result.__location__.start == (1, 6)
-            assert result.__location__.end == (4, 1)
+            assert result.__location__.start == (2, 6)
+            assert result.__location__.end == (5, 1)
 
     def describe_ints():
         @pytest.mark.parametrize(
@@ -158,7 +169,13 @@ def describe_scalars():
             assert str(result) == "True"
 
         def compares_equal_to_other_yaml_bools():
-            data = load("a: yes\nb: true\nc: no")
+            source = """
+                a: yes
+                b: true
+                c: no
+            """
+
+            data = load(source)
 
             assert data["a"] == data["b"]
             assert data["a"] != data["c"]
@@ -215,14 +232,18 @@ def describe_scalars():
 
 def describe_vault_and_unsafe():
     def resolves_vault_value_with_multiline_location():
-        result = load("key: !vault |\n  $ANSIBLE_VAULT;1.1;AES256\n  613233343536\n")[
-            "key"
-        ]
+        source = """
+            key: !vault |
+              $ANSIBLE_VAULT;1.1;AES256
+              613233343536
+        """
+
+        result = load(source)["key"]
 
         assert isinstance(result, YamlVaultValue)
         assert result == "$ANSIBLE_VAULT;1.1;AES256\n613233343536\n"
-        assert result.__location__.start == (1, 6)
-        assert result.__location__.end == (4, 1)
+        assert result.__location__.start == (2, 6)
+        assert result.__location__.end == (5, 1)
 
     def resolves_vault_encrypted_tag_the_same_way():
         result = load("key: !vault-encrypted plaintext")["key"]
@@ -240,75 +261,91 @@ def describe_vault_and_unsafe():
 
 
 def describe_collections():
-    def resolves_empty_map_and_seq():
-        result = load("a: {}\nb: []\n")
+    @pytest.mark.parametrize(
+        ("yaml_value", "node_type", "expected", "end"),
+        [
+            pytest.param("{}", YamlMap, {}, (1, 8), id="empty map"),
+            pytest.param("[]", YamlSeq, [], (1, 8), id="empty seq"),
+            pytest.param("{x: 1, y: 2}", YamlMap, {"x": 1, "y": 2}, (1, 18), id="map"),
+            pytest.param("[1, 2, 3]", YamlSeq, [1, 2, 3], (1, 15), id="seq"),
+        ],
+    )
+    def resolves_flow_style_collections(
+        yaml_value: str,
+        node_type: type[YamlNode],
+        expected: object,
+        end: tuple[int, int],
+    ):
+        result = load(f"key: {yaml_value}")["key"]
 
-        assert isinstance(result["a"], YamlMap)
-        assert result["a"] == {}
-        assert result["a"].__location__.start == (1, 4)
-        assert result["a"].__location__.end == (1, 6)
-
-        assert isinstance(result["b"], YamlSeq)
-        assert result["b"] == []
-        assert result["b"].__location__.start == (2, 4)
-        assert result["b"].__location__.end == (2, 6)
-
-    def resolves_flow_style_map_and_seq():
-        result = load("a: {x: 1, y: 2}\nb: [1, 2, 3]\n")
-
-        assert isinstance(result["a"], YamlMap)
-        assert result["a"] == {"x": 1, "y": 2}
-        assert result["a"].__location__.start == (1, 4)
-        assert result["a"].__location__.end == (1, 16)
-
-        assert isinstance(result["b"], YamlSeq)
-        assert result["b"] == [1, 2, 3]
-        assert result["b"].__location__.start == (2, 4)
-        assert result["b"].__location__.end == (2, 13)
+        assert isinstance(result, node_type)
+        assert result == expected
+        assert result.__location__.start == (1, 6)
+        assert result.__location__.end == end
 
     def resolves_map_keys_of_non_string_scalar_types():
-        result = load("1: a\n2: b\n")
+        source = """
+            1: a
+            2: b
+        """
+
+        result = load(source)
 
         keys = list(result.keys())
         assert keys == [1, 2]
         assert all(isinstance(key, YamlInt) for key in keys)
-        assert keys[0].__location__.start == (1, 1)
-        assert keys[1].__location__.start == (2, 1)
+        assert keys[0].__location__.start == (2, 1)
+        assert keys[1].__location__.start == (3, 1)
 
     def resolves_nested_block_structures_with_location_per_node():
-        result = load(
-            "top:\n  - name: one\n    value: 1\n  - name: two\n    value: 2\n"
-        )
+        source = """
+            top:
+              - name: one
+                value: 1
+              - name: two
+                value: 2
+        """
+
+        result = load(source)
 
         top = result["top"]
         assert isinstance(top, YamlSeq)
-        assert top.__location__.start == (2, 3)
-        assert top.__location__.end == (6, 1)
+        assert top.__location__.start == (3, 3)
+        assert top.__location__.end == (7, 1)
 
         item0: Any = cast(Any, top[0])
         assert isinstance(item0, YamlMap)
-        assert item0.__location__.start == (2, 5)
-        assert item0.__location__.end == (4, 3)
-        assert cast(Any, item0["name"]).__location__.start == (2, 11)
-        assert cast(Any, item0["value"]).__location__.start == (3, 12)
+        assert item0.__location__.start == (3, 5)
+        assert item0.__location__.end == (5, 3)
+        assert cast(Any, item0["name"]).__location__.start == (3, 11)
+        assert cast(Any, item0["value"]).__location__.start == (4, 12)
 
     def shares_location_between_anchor_and_alias():
         # Documenting existing/intended ruamel behavior: an aliased node
         # resolves to the *same object* as its anchor definition, so it also
         # shares its location rather than pointing at the alias reference.
-        result = load("a: &anchor 5\nb: *anchor\n")
+        source = """
+            a: &anchor 5
+            b: *anchor
+        """
+
+        result = load(source)
 
         assert result["a"] is result["b"]
-        assert result["b"].__location__.start == (1, 4)
-        assert result["b"].__location__.end == (1, 13)
+        assert result["b"].__location__.start == (2, 4)
+        assert result["b"].__location__.end == (2, 13)
 
 
 def describe_duplicate_keys():
     def keeps_first_value_and_warns():
+        source = """
+            key: first
+            key: second
+        """
         messages: list[str] = []
         handler_id = logger.add(lambda m: messages.append(str(m)), level="WARNING")
         try:
-            result = load("key: first\nkey: second\n")
+            result = load(source)
         finally:
             logger.remove(handler_id)
 
@@ -317,27 +354,30 @@ def describe_duplicate_keys():
 
 
 def describe_parse_file():
-    def wraps_top_level_value_with_relative_path(tmp_path: Path):
-        _ = (tmp_path / "test.yml").write_text("key: value\n")
+    def wraps_top_level_value_with_relative_path(make_project: MakeProject):
+        root = make_project("key: value\n")
 
-        result: Any = parse_file(ProjectPath(tmp_path, "test.yml"))
+        result: Any = parse_file(ProjectPath(root, "main.yml"))
 
         assert result == {"key": "value"}
         assert isinstance(result, YamlMap)
-        assert result.__location__.path == "test.yml"
-        assert cast(Any, result["key"]).__location__.path == "test.yml"
+        assert result.__location__.path == "main.yml"
+        assert cast(Any, result["key"]).__location__.path == "main.yml"
 
-    def uses_relative_path_for_nested_files(tmp_path: Path):
-        (tmp_path / "sub").mkdir()
-        _ = (tmp_path / "sub" / "nested.yml").write_text("key: value\n")
+    def uses_relative_path_for_nested_files(make_project: MakeProject):
+        root = make_project({"sub/nested.yml": "key: value\n"})
 
-        result = parse_file(ProjectPath(tmp_path, "sub/nested.yml"))
+        result = parse_file(ProjectPath(root, "sub/nested.yml"))
 
         assert isinstance(result, YamlMap)
         assert result.__location__.path == str(Path("sub") / "nested.yml")
 
-    def raises_on_invalid_yaml(tmp_path: Path):
-        _ = (tmp_path / "bad.yml").write_text("hello:\n-world")
+    def raises_on_invalid_yaml(make_project: MakeProject):
+        source = """
+            hello:
+            -world
+        """
+        root = make_project(source)
 
         with pytest.raises(YAMLError):
-            _ = parse_file(ProjectPath(tmp_path, "bad.yml"))
+            _ = parse_file(ProjectPath(root, "main.yml"))
