@@ -1,3 +1,21 @@
+"""Inline finding markers for rule tests.
+
+Rule tests mark expected findings in their YAML source and compare them with
+`assert_findings(rule, spec)` (`tests/checks/conftest.py`), which runs only that rule. A
+marker is a whole-line comment that targets the nearest preceding non-marker line:
+
+    - hosts: localhost
+      vars:
+        secret_password: sekrit
+    #   ^ SEC003
+
+`#   ^ CODE` marks the caret's column, `#< CODE` column 1. `^ hint` marks the hint
+location, and labels (`^ SEC001 a`, `^ hint a`) pair findings and hints. `^ CODE: text`
+also requires the summary to contain the text. Only code, innermost location and hint
+are compared. A source without markers expects no findings. A marker can't sit inside a
+multi-line plain scalar, so join such scalars onto one line.
+"""
+
 from __future__ import annotations
 
 from typing import TYPE_CHECKING, NamedTuple, Protocol

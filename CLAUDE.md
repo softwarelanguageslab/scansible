@@ -114,6 +114,46 @@ do not add co-author details.
 **Type hints** — full coverage expected throughout, enforced by tooling rather than left to
 convention.
 
+## Writing tests
+
+Use the shared test utilities instead of hand-rolling setup or assertions. `tests/` is a
+package tree, so import them by full path (`tests.graph_pattern`, `tests.ast._utils`). Their
+usage is documented in each module's docstring:
+
+- `make_project` / `build_graph` fixtures (`tests/conftest.py`, `tests/_utils.py`): write a
+  project spec to disk / build its PDG. Avoid writing project files to `tmp_path` by hand.
+  Non-project inputs (e.g. a CLI's CSV file) may be written to `tmp_path` directly.
+- `tests/graph_pattern.py` (`from tests import graph_pattern as gp`): assert on and look
+  up PDG nodes with typed graph patterns (`gp.assert_graph`, `gp.find_node`).
+- `tests/nodes.py` (`from tests import nodes`): PDG node constructors for when most fields
+  don't matter.
+- ast: `extract_node`, `load_file`, `load_role` fixtures (`tests/ast/conftest.py`),
+  `FULL_ROLE`/`MINIMAL_ROLE` in `tests/ast/_constants.py`.
+- checks: `assert_findings(rule, spec)` with inline finding markers in the YAML source
+  (`tests/checks/_utils.py`). One `CASES` parametrize and one `reports_marked_findings`
+  test per rule file.
+- `tests/_constants.py`: `FINDINGS_PLAYBOOK`, a playbook with one semantic and one
+  security finding.
+
+Conventions:
+
+- Tests live in `describe_*` blocks (pytest-describe). Nested tests have no `test_`
+  prefix, and `describe_*`/test functions have no `-> None`.
+- YAML source is named `source`, a multi-file project spec `spec`. Multi-line YAML goes in
+  a `source = """…"""` variable, indented one level deeper than the variable. One-liners
+  stay inline. Helpers dedent, so the leading newline makes the first YAML line line 2.
+- A shared helper that depends on test state (`tmp_path`, other fixtures) is a fixture
+  with a specific name (`make_*`, `load_*`, `assert_*`, ...) typed by a `Protocol`. A pure
+  helper is a plain function. File-local fixtures may extend `make_project` (e.g. a
+  `make_role` that returns the written path) where that shortens tests.
+- Parametrize tests that differ only in their data, with `pytest.param(..., id=...)`
+  instead of comments. Hardcode case tables rather than computing them with logic that
+  mirrors the code under test, and keep table values type-checkable (no untyped lambdas).
+  Parametrize decorators are inline unless shared. Rejection cases pass `match=` and xfails
+  pass `raises=AssertionError`.
+- When restructuring tests, compare branch coverage of the module under test before and
+  after, and give incidentally-covered branches their own case.
+
 ## Working with Claude
 
 When revising a plan (in plan mode) in response to user feedback, give a brief in-chat summary of

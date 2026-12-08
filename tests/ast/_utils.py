@@ -1,3 +1,10 @@
+"""AST test helpers.
+
+Use the fixtures in `tests/ast/conftest.py`: `extract_node` validates a YAML snippet as a
+node, `load_file` and `load_role` load a project written with `make_project`. Extraction
+is strict unless a lenient `ExtractionContext` is given.
+"""
+
 from __future__ import annotations
 
 from typing import TYPE_CHECKING, Protocol

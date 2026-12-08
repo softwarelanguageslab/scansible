@@ -11,7 +11,20 @@ and arguments left out match anything:
 
 Edge steps map to `representation` edges: `DEF` (`Def`), `DEF_LOOP_ITEM` (`DefLoopItem`),
 `USE` (`Use`), `INPUT` (`Input`), `KEYWORD` (`Keyword`), `COMPOSITION` (`Composition`),
-`WHEN` (`When`), `LOOP` (`Loop`), `NOTIFIES` (`Notifies`) and `ORDER` (`Order`).
+`WHEN` (`When`), `LOOP` (`Loop`), `NOTIFIES` (`Notifies`) and `ORDER` (`Order`). A step
+is completed by a node constructor or by `.to(existing)`. Every chain returns its tail node.
+
+Node constructors take at most one positional argument (name, expression, value, action).
+`Lit()` is any scalar literal, `Lit(None)` the `None` literal. Locations are never
+matched. `gp.Var(...)` etc. are shorthands for `gp.Pattern().Var(...)`, for lookups.
+
+The whole pattern is matched at once, so two isomorphic branches need two distinct graph
+branches. Reuse a node object to mean the same node. `assert_graph` is an exact match and
+prints the actual graph as pattern code on failure. `find_nodes`/`find_node` match the
+node's pattern as a subgraph.
+
+Write patterns as one chain where the data flow is linear, giving a node a variable only
+when it has a second edge. Discard unused chain results with `_ = ...`.
 """
 
 from __future__ import annotations

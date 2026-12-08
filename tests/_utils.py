@@ -1,3 +1,14 @@
+"""Shared test project helpers.
+
+Tests write projects to disk with the `make_project` fixture and build PDGs with
+`build_graph` (both in `tests/conftest.py`) rather than hand-written `tmp_path` writes. A
+spec is one file's content (written to `main.yml` by default) or a dict of relative path
+to content. Contents are dedented:
+
+    root = make_project({"main.yml": playbook, "roles/r/tasks/main.yml": tasks})
+    graph = build_graph(source)
+"""
+
 from __future__ import annotations
 
 from typing import TYPE_CHECKING, Protocol
