@@ -6,29 +6,16 @@ import pytest
 
 from scansible.checks import run_all_checks
 from scansible.pdg import build_pdg
+from tests._constants import FINDINGS_PLAYBOOK
 
 if TYPE_CHECKING:
     from scansible.pdg.builder.context import BuildContext
     from tests._utils import MakeProject
 
-# The set_fact (SEM002) precedes the hardcoded secret (SEC), while security rules run
-# before semantic ones, so the output order only matches source order if it's sorted.
-PLAYBOOK = """
-- hosts: localhost
-  tasks:
-    - set_fact:
-        abc: 123
-    - debug: msg={{abc}}
-    - name: test
-      user:
-        name: me
-        password: sekrit
-"""
-
 
 @pytest.fixture
 def build_context(make_project: MakeProject) -> BuildContext:
-    return build_pdg(make_project(PLAYBOOK) / "main.yml", [])
+    return build_pdg(make_project(FINDINGS_PLAYBOOK) / "main.yml", [])
 
 
 def codes(build_context: BuildContext, **kwargs: bool) -> list[str]:

@@ -3,28 +3,21 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 import importlib
+from textwrap import dedent
 
 import pytest
 from click.testing import CliRunner
 
 from scansible import cli
 from scansible.console import configure_logging
+from tests._constants import FINDINGS_PLAYBOOK
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
     from pathlib import Path
     from types import ModuleType
 
-PLAYBOOK = """
-- hosts: localhost
-  tasks:
-    - set_fact:
-        abc: 123
-    - name: test
-      user:
-        name: me
-        password: sekrit
-"""
+    from tests._utils import MakeProject
 
 COMMANDS = [
     "build-pdg",
@@ -61,10 +54,8 @@ def restore_logging() -> Iterator[None]:
 
 
 @pytest.fixture
-def playbook(tmp_path: Path) -> Path:
-    path = tmp_path / "pb.yml"
-    _ = path.write_text(PLAYBOOK)
-    return path
+def playbook(make_project: MakeProject) -> Path:
+    return make_project(FINDINGS_PLAYBOOK) / "main.yml"
 
 
 def describe_cli_group():
@@ -167,22 +158,27 @@ def describe_check():
 
 def describe_check_all():
     def should_report_findings_for_given_file(
-        runner: CliRunner, playbook: Path, tmp_path: Path
+        runner: CliRunner, make_project: MakeProject
     ):
-        result = runner.invoke(cli, ["check-all", str(tmp_path), str(playbook)])
+        root = make_project(FINDINGS_PLAYBOOK)
+
+        result = runner.invoke(cli, ["check-all", str(root), str(root / "main.yml")])
 
         assert result.exit_code == 0, result.output
         assert "SEM002" in result.output
         assert "SEC003" in result.output
 
     def should_ignore_findings_in_other_files(
-        runner: CliRunner, playbook: Path, tmp_path: Path
+        runner: CliRunner, make_project: MakeProject
     ):
-        assert playbook.exists()
-        other = tmp_path / "other.yml"
-        _ = other.write_text("- hosts: localhost\n  tasks:\n    - debug: msg=hi\n")
+        other = """
+            - hosts: localhost
+              tasks:
+                - debug: msg=hi
+        """
+        root = make_project({"main.yml": FINDINGS_PLAYBOOK, "other.yml": other})
 
-        result = runner.invoke(cli, ["check-all", str(tmp_path), str(other)])
+        result = runner.invoke(cli, ["check-all", str(root), str(root / "other.yml")])
 
         assert result.exit_code == 0, result.output
         assert "SEM002" not in result.output
@@ -230,21 +226,23 @@ def describe_extract_dependencies():
 
 def describe_bulk_build():
     @pytest.fixture
-    def repos(tmp_path: Path) -> Path:
-        repo = tmp_path / "repos" / "owner" / "repo"
-        repo.mkdir(parents=True)
-        _ = (repo / "pb.yml").write_text(PLAYBOOK)
-        return tmp_path / "repos"
+    def repos(make_project: MakeProject) -> Path:
+        return make_project({"repos/owner/repo/main.yml": FINDINGS_PLAYBOOK}) / "repos"
 
     def should_build_each_entrypoint(runner: CliRunner, repos: Path, tmp_path: Path):
         inp = tmp_path / "input.csv"
-        _ = inp.write_text("repo,relative_path,type\nowner/repo,pb.yml,playbook\n")
+        _ = inp.write_text(
+            dedent("""\
+                repo,relative_path,type
+                owner/repo,main.yml,playbook
+            """)
+        )
         out = tmp_path / "out"
 
         result = runner.invoke(cli, ["bulk-build", str(inp), str(repos), str(out)])
 
         assert result.exit_code == 0, result.output
-        assert (out / "owner" / "repo-pb.yml.txt").read_text()
+        assert (out / "owner" / "repo-main.yml.txt").read_text()
         failed = (out / "failed.csv").read_text().splitlines()
         assert failed == ["repo,relative_path,type"]
 
@@ -252,7 +250,12 @@ def describe_bulk_build():
         runner: CliRunner, repos: Path, tmp_path: Path
     ):
         inp = tmp_path / "input.csv"
-        _ = inp.write_text("repo,relative_path,type\nowner/repo,missing.yml,playbook\n")
+        _ = inp.write_text(
+            dedent("""\
+                repo,relative_path,type
+                owner/repo,missing.yml,playbook
+            """)
+        )
         out = tmp_path / "out"
 
         result = runner.invoke(cli, ["bulk-build", str(inp), str(repos), str(out)])
