@@ -20,73 +20,75 @@ _PREDICATES: dict[str, Callable[[str], bool]] = {
 }
 
 
-def describe_add_internal_collection_prefixes() -> None:
-    def should_expand_unqualified_name() -> None:
-        assert actions.add_internal_collection_prefixes("debug") == {
-            "debug",
-            "ansible.builtin.debug",
-            "ansible.legacy.debug",
-        }
+def describe_add_internal_collection_prefixes():
+    @pytest.mark.parametrize(
+        ("name", "expected"),
+        [
+            pytest.param(
+                "debug",
+                {"debug", "ansible.builtin.debug", "ansible.legacy.debug"},
+                id="unqualified",
+            ),
+            pytest.param(
+                "ansible.builtin.debug", {"ansible.builtin.debug"}, id="qualified"
+            ),
+        ],
+    )
+    def should_add_prefixes_to_unqualified_names(name: str, expected: set[str]):
+        assert actions.add_internal_collection_prefixes(name) == expected
 
-    def should_leave_qualified_name_alone() -> None:
-        assert actions.add_internal_collection_prefixes("ansible.builtin.debug") == {
-            "ansible.builtin.debug"
-        }
 
-
-def describe_simple_predicates() -> None:
+def describe_simple_predicates():
     @pytest.mark.parametrize(("name", "predicate"), _PREDICATES.items())
     def should_match_unqualified_and_builtin_fqcns(
         name: str, predicate: Callable[[str], bool]
-    ) -> None:
+    ):
         assert predicate(name)
         assert predicate(f"ansible.builtin.{name}")
         assert predicate(f"ansible.legacy.{name}")
 
     @pytest.mark.parametrize(("name", "predicate"), _PREDICATES.items())
-    def should_reject_other_actions(
-        name: str, predicate: Callable[[str], bool]
-    ) -> None:
+    def should_reject_other_actions(name: str, predicate: Callable[[str], bool]):
         assert not predicate("debug")
         assert not predicate(f"community.general.{name}")
         for other in _PREDICATES.keys() - {name}:
             assert not predicate(other)
 
 
-def describe_is_import_include_tasks() -> None:
+def describe_is_import_include_tasks():
     @pytest.mark.parametrize("action", ["include_tasks", "import_tasks", "include"])
-    def should_accept_tasks_and_bare_include(action: str) -> None:
+    def should_accept_tasks_and_bare_include(action: str):
         assert actions.is_import_include_tasks(action)
         assert actions.is_import_include_tasks(f"ansible.builtin.{action}")
 
     @pytest.mark.parametrize("action", ["debug", "include_role", "import_playbook"])
-    def should_reject_other_actions(action: str) -> None:
+    def should_reject_other_actions(action: str):
         assert not actions.is_import_include_tasks(action)
 
 
-def describe_is_import_include_role() -> None:
+def describe_is_import_include_role():
     @pytest.mark.parametrize("action", ["include_role", "import_role"])
-    def should_accept_both_role_actions(action: str) -> None:
+    def should_accept_both_role_actions(action: str):
         assert actions.is_import_include_role(action)
         assert actions.is_import_include_role(f"ansible.builtin.{action}")
 
     @pytest.mark.parametrize(
         "action", ["debug", "include", "import_playbook", "include_tasks"]
     )
-    def should_reject_non_role_actions(action: str) -> None:
+    def should_reject_non_role_actions(action: str):
         assert not actions.is_import_include_role(action)
 
 
-def describe_is_freeform_action() -> None:
+def describe_is_freeform_action():
     @pytest.mark.parametrize(
         "action",
         ["shell", "ansible.builtin.command", "ansible.windows.win_command", "raw"],
     )
-    def should_match_freeform_actions(action: str) -> None:
+    def should_match_freeform_actions(action: str):
         assert actions.is_freeform_action(action)
 
     @pytest.mark.parametrize(
         "action", ["debug", "ansible.builtin.debug", "community.general.shell"]
     )
-    def should_reject_non_freeform_actions(action: str) -> None:
+    def should_reject_non_freeform_actions(action: str):
         assert not actions.is_freeform_action(action)
