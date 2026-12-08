@@ -12,7 +12,6 @@ import subprocess
 import tempfile
 from contextlib import contextmanager
 from pathlib import Path
-from textwrap import dedent
 
 import jinja2
 import pytest
@@ -32,9 +31,11 @@ from scansible.pdg.builder import build_pdg
 from scansible.pdg.builder.semantics import EnvironmentType
 from scansible.pdg.builder.semantics.expressions.templates import TemplateExpressionAST
 from scansible.pdg.io.neo4j import dump_graph
+from tests import graph_pattern as gp
+from tests._utils import write_project
 
 if TYPE_CHECKING:
-    from collections.abc import Generator, Iterable
+    from collections.abc import Generator
 
 _considered_scopes = [
     EnvironmentType.TASK_VARS,
@@ -49,9 +50,9 @@ _considered_init_scopes = [
 ]
 _ansible_scopes = st.sampled_from(_considered_scopes)
 _ansible_init_scopes = st.sampled_from(_considered_init_scopes)
-_ansible_var_names = st.sampled_from(
-    ["a", "b", "c"]
-)  # Only allowing a limited number here because we WANT overlaps, that's the whole point
+# Only allowing a limited number here because we WANT overlaps, that's the whole point
+_VAR_NAMES = ["a", "b", "c"]
+_ansible_var_names = st.sampled_from(_VAR_NAMES)
 _ansible_file_names = st.text(alphabet="abcdef", min_size=1)
 
 PlaybookFile = tuple[Path, str]
@@ -430,54 +431,51 @@ def ansible_playbooks(draw: st.DrawFn) -> list[PlaybookFile]:
     return code_gen.files
 
 
-@pytest.mark.slow
-@given(ansible_playbooks())
-@settings(deadline=None, max_examples=100)
-def test_inferred_dataflow_matches_actual(playbooks: list[PlaybookFile]) -> None:
-    with _setup_env(playbooks) as playbook_dir:
-        try:
-            graph = _parse_graph(playbook_dir / "roles" / "test")
-        except RecursionError:
-            _ = assume(False)  # noqa: FBT003
+def describe_data_flow():
+    @pytest.mark.slow
+    @given(ansible_playbooks())
+    @settings(deadline=None, max_examples=100)
+    def should_match_ansible(playbooks: list[PlaybookFile]):
+        with _setup_env(playbooks) as playbook_dir:
+            try:
+                graph = _parse_graph(playbook_dir / "roles" / "test")
+            except RecursionError:
+                _ = assume(False)  # noqa: FBT003
 
-        try:
-            actual_dataflow = _observe_dataflow(playbook_dir)
-        except subprocess.CalledProcessError:
-            # Ansible itself couldn't run this generated example (e.g. genuinely
-            # cyclic variable references), so there is nothing meaningful to compare it
-            # against.
-            _ = assume(False)  # noqa: FBT003
+            try:
+                actual_dataflow = _observe_dataflow(playbook_dir)
+            except subprocess.CalledProcessError:
+                # Ansible itself couldn't run this generated example (e.g. genuinely
+                # cyclic variable references), so there is nothing meaningful to
+                # compare it against.
+                _ = assume(False)  # noqa: FBT003
 
-        try:
-            inferred_dataflow = _infer_dataflow(graph)
-            assert inferred_dataflow == actual_dataflow
-        except:
-            print(playbooks)  # noqa: T201
-            print(dump_graph(graph))  # noqa: T201
-            raise
+            try:
+                inferred_dataflow = _infer_dataflow(graph)
+                assert inferred_dataflow == actual_dataflow
+            except:
+                print(playbooks)  # noqa: T201
+                print(dump_graph(graph))  # noqa: T201
+                raise
 
 
+_PLAYBOOK = """
+    - gather_facts: no
+      connection: local
+      hosts: localhost
+      tasks:
+        - include_role:
+            name: test
+    """
+
+
+# Not `make_project`: hypothesis runs every example in the same test call, so they
+# would all share one `tmp_path`.
 @contextmanager
 def _setup_env(playbooks: list[PlaybookFile]) -> Generator[Path]:
-    with tempfile.TemporaryDirectory() as tmpdir_s:
-        tmpdir = Path(tmpdir_s)
-        role_dir = tmpdir / "roles" / "test"
-        for pb in playbooks:
-            (role_dir / pb[0]).parent.mkdir(exist_ok=True, parents=True)
-            _ = (role_dir / pb[0]).write_text(pb[1])
-
-        _ = (tmpdir / "pb.yml").write_text(
-            dedent("""
-            - gather_facts: no
-              connection: local
-              hosts: localhost
-              tasks:
-                - include_role:
-                    name: test
-            """)
-        )
-
-        yield Path(tmpdir)
+    with tempfile.TemporaryDirectory() as tmpdir:
+        role_files = {f"roles/test/{path}": content for path, content in playbooks}
+        yield write_project(Path(tmpdir), {**role_files, "main.yml": _PLAYBOOK})
 
 
 def _parse_graph(playbook_dir: Path) -> rep.Graph:
@@ -485,56 +483,51 @@ def _parse_graph(playbook_dir: Path) -> rep.Graph:
 
 
 def _infer_dataflow(graph: rep.Graph) -> Dataflow:
-    printers = _yield_debug_tasks(graph)
+    printed = [
+        _resolve_expr_to_value(graph, expr)
+        for expr in _printed_expressions(graph, task_name=None)
+    ]
+    printed += [
+        _resolve_definedness_check(graph, expr)
+        for name in _VAR_NAMES
+        for expr in _printed_expressions(graph, task_name=f"{name} is defined?")
+    ]
     # TODO: We should check the order of printing as well.
-    return sorted([_get_expected_output(printer, graph) for printer in printers])
+    return sorted(printed)
 
 
-def _yield_debug_tasks(graph: rep.Graph) -> Iterable[rep.Task]:
-    for node in graph.nodes:
-        if not isinstance(node, rep.Task):
-            continue
-        if node.action == "debug":
-            yield node
+def _printed_expressions(
+    graph: rep.Graph, *, task_name: str | None
+) -> list[rep.Expression]:
+    p = gp.Pattern()
+    expr = p.Expr()
+    _ = expr.DEF.IV().KEYWORD("args.msg").to(p.Task("debug", name=task_name))
+    return gp.find_nodes(graph, expr)
 
 
-def _get_expected_output(printer: rep.Task, graph: rep.Graph) -> str:
-    expr = _get_printed_expr(printer, graph)
-    if printer.name and printer.name.endswith("is defined?"):
-        use_node = graph.get_predecessors(expr, edge_type=rep.Use)[0]
-        # Defined, get the value
-        if isinstance(use_node, rep.IntermediateValue):
-            return _resolve_iv_to_value(graph, use_node)
-        if isinstance(use_node, rep.Variable):
-            val = _resolve_var_to_value(graph, use_node)
-            if val is None:
-                # Not defined any longer, prints "false"
-                return "False"
-            return val
-
+def _resolve_definedness_check(graph: rep.Graph, expr: rep.Expression) -> str:
+    use_node = graph.get_predecessors(expr, edge_type=rep.Use)[0]
+    # Defined, get the value
+    if isinstance(use_node, rep.IntermediateValue):
+        return _resolve_iv_to_value(graph, use_node)
+    if isinstance(use_node, rep.Variable):
+        val = _resolve_var_to_value(graph, use_node)
+        if val is None:
+            # Not defined any longer, prints "false"
+            return "False"
+        return val
     return _resolve_expr_to_value(graph, expr)
 
 
-def _get_printed_expr(printer: rep.Task, graph: rep.Graph) -> rep.Expression:
-    message_iv = graph.get_predecessors(printer, edge=rep.Keyword(keyword="args.msg"))
-    assert message_iv, "No expression?!"
-    assert len(message_iv) == 1, "Multiple expressions?!"
-
-    # IV should've been produced by an expression
-    expr = graph.get_predecessors(message_iv[0], edge=rep.DEF)[0]
-    assert isinstance(expr, rep.Expression), "Wrong node type?!"
-    return expr
-
-
-def _resolve_expr_to_value(g: rep.Graph, expr: rep.Expression) -> str:
+def _resolve_expr_to_value(graph: rep.Graph, expr: rep.Expression) -> str:
     # Should only use one data node
-    used_data = g.get_predecessors(expr, edge_type=rep.Use)[0]
+    used_data = graph.get_predecessors(expr, edge_type=rep.Use)[0]
     if isinstance(used_data, rep.ScalarLiteral):
         data = used_data.value
     elif isinstance(used_data, rep.IntermediateValue):
-        data = _resolve_iv_to_value(g, used_data)
+        data = _resolve_iv_to_value(graph, used_data)
     elif isinstance(used_data, rep.Variable):
-        data = _resolve_var_to_value(g, used_data)
+        data = _resolve_var_to_value(graph, used_data)
         assert data is not None
     else:
         raise ValueError(f"invalid USE node: {type(used_data)} {used_data}")
@@ -547,14 +540,14 @@ def _resolve_expr_to_value(g: rep.Graph, expr: rep.Expression) -> str:
     return templ.render(**{var_name: data})
 
 
-def _resolve_iv_to_value(g: rep.Graph, iv: rep.IntermediateValue) -> str:
-    def_node = g.get_predecessors(iv, edge=rep.DEF)[0]
+def _resolve_iv_to_value(graph: rep.Graph, iv: rep.IntermediateValue) -> str:
+    def_node = graph.get_predecessors(iv, edge=rep.DEF)[0]
     assert isinstance(def_node, rep.Expression), f"unexpected DEF node: {def_node}"
-    return _resolve_expr_to_value(g, def_node)
+    return _resolve_expr_to_value(graph, def_node)
 
 
-def _resolve_var_to_value(g: rep.Graph, v: rep.Variable) -> str | None:
-    def_nodes = g.get_predecessors(v, edge=rep.DEF)
+def _resolve_var_to_value(graph: rep.Graph, v: rep.Variable) -> str | None:
+    def_nodes = graph.get_predecessors(v, edge=rep.DEF)
     if not def_nodes:
         return None
     assert len(def_nodes) == 1, "Multiple defs should not happen here!"
@@ -563,13 +556,13 @@ def _resolve_var_to_value(g: rep.Graph, v: rep.Variable) -> str | None:
         f"unexpected DEF node: {def_node}"
     )
     if isinstance(def_node, rep.IntermediateValue):
-        return _resolve_iv_to_value(g, def_node)
+        return _resolve_iv_to_value(graph, def_node)
     return str(def_node.value)
 
 
 def _observe_dataflow(playbook_dir: Path) -> Dataflow:
     proc = subprocess.run(
-        [_ANSIBLE_PLAYBOOK, "pb.yml", "--connection=local"],
+        [_ANSIBLE_PLAYBOOK, "main.yml", "--connection=local"],
         capture_output=True,
         text=True,
         env={"ANSIBLE_STDOUT_CALLBACK": "json"},

@@ -88,8 +88,8 @@ the separate Scala/sbt `DependencyPatternMatcher` subproject, built via `sbt ass
 - Testing: **`pytest`** + `pytest-describe` (BDD-style nested tests) + `hypothesis`
   (property-based testing, including differential testing against real `ansible` subprocess runs
   for data-flow correctness). No golden-file/snapshot fixtures — expected results are built
-  programmatically and compared via custom graph-matcher helpers
-  (`tests/graph_matchers.py`). Tests marked `slow` only run with `--slow`.
+  programmatically and compared via typed graph patterns
+  (`tests/graph_pattern.py`). Tests marked `slow` only run with `--slow`.
 
 ## Conventions
 

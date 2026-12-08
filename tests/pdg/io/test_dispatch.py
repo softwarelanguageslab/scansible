@@ -9,23 +9,23 @@ from scansible.pdg.io.neo4j import dump_graph as neo4j_dump
 
 
 @pytest.fixture
-def g() -> Graph:
-    g = Graph()
-    g.add_node(Task(action="file"))
-    return g
+def one_task_graph() -> Graph:
+    graph = Graph()
+    graph.add_node(Task(action="file"))
+    return graph
 
 
 def describe_dump_graph():
-    def should_dump_graphviz(g: Graph):
-        assert dump_graph("graphviz", g) == dot_dump(g).source
+    def should_dump_graphviz(one_task_graph: Graph):
+        assert dump_graph("graphviz", one_task_graph) == dot_dump(one_task_graph).source
 
-    def should_dump_neo4j(g: Graph):
-        assert dump_graph("neo4j", g) == neo4j_dump(g)
+    def should_dump_neo4j(one_task_graph: Graph):
+        assert dump_graph("neo4j", one_task_graph) == neo4j_dump(one_task_graph)
 
-    def should_reject_graphml(g: Graph):
+    def should_reject_graphml(one_task_graph: Graph):
         with pytest.raises(ValueError, match="GraphML output has been"):
-            _ = dump_graph("graphml", g)
+            _ = dump_graph("graphml", one_task_graph)
 
-    def should_reject_unknown_format(g: Graph):
+    def should_reject_unknown_format(one_task_graph: Graph):
         with pytest.raises(ValueError, match="Unknown output format: pdf"):
-            _ = dump_graph("pdf", g)
+            _ = dump_graph("pdf", one_task_graph)

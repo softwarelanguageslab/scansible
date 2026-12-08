@@ -15,9 +15,8 @@ from scansible.pdg import (
     Node,
     NodeLocation,
     ScalarLiteral,
-    Variable,
 )
-from scansible.utils.location import LineColumn
+from tests import nodes
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -36,18 +35,6 @@ class _StubRule(GraphDBRule):
     @override
     def describe(self, label: str) -> str:
         return label
-
-
-def _loc(line: int) -> NodeLocation:
-    return NodeLocation(
-        path="main.yml", start=LineColumn(line, 1), end=LineColumn(line, 2)
-    )
-
-
-def _variable(name: str, line: int) -> Variable:
-    return Variable(
-        name=name, version=0, value_version=0, scope_level=0, location=_loc(line)
-    )
 
 
 def _literal(value: str) -> ScalarLiteral:
@@ -70,29 +57,29 @@ def logged_errors() -> Iterator[list[str]]:
 def describe_get_location():
     def returns_real_location_unchanged():
         graph = Graph()
-        var = _variable("a", 3)
+        var = nodes.var("a", location=nodes.loc(3))
         graph.add_node(var)
 
-        assert _get_location(graph, var) == _loc(3)
+        assert _get_location(graph, var) == nodes.loc(3)
 
     def follows_single_assignment_from_synthetic_node():
         graph = Graph()
-        lit, var = _literal("x"), _variable("a", 5)
+        lit, var = _literal("x"), nodes.var("a", location=nodes.loc(5))
         graph.add_nodes([lit, var])
         graph.add_edge(lit, var, DEF)
 
-        assert _get_location(graph, lit) == _loc(5)
+        assert _get_location(graph, lit) == nodes.loc(5)
 
     def follows_chain_of_synthetic_nodes():
         graph = Graph()
         expr = Expression(expr="{{ b }}")
         iv = IntermediateValue(identifier=0)
-        var = _variable("a", 7)
+        var = nodes.var("a", location=nodes.loc(7))
         graph.add_nodes([expr, iv, var])
         graph.add_edge(expr, iv, DEF)
         graph.add_edge(iv, var, DEF)
 
-        assert _get_location(graph, expr) == _loc(7)
+        assert _get_location(graph, expr) == nodes.loc(7)
 
     def unassigned_synthetic_node_stays_synthetic_and_logs(
         logged_errors: list[str],
@@ -108,7 +95,9 @@ def describe_get_location():
         logged_errors: list[str],
     ):
         graph = Graph()
-        lit, var1, var2 = _literal("x"), _variable("a", 5), _variable("b", 6)
+        lit = _literal("x")
+        var1 = nodes.var("a", location=nodes.loc(5))
+        var2 = nodes.var("b", location=nodes.loc(6))
         graph.add_nodes([lit, var1, var2])
         graph.add_edge(lit, var1, DEF)
         graph.add_edge(lit, var2, DEF)

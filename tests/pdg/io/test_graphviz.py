@@ -33,16 +33,7 @@ from scansible.pdg.representation import (
     Task,
     Variable,
 )
-
-
-@pytest.fixture
-def dot() -> gv.Digraph:
-    return gv.Digraph()
-
-
-def _with_id[N: Node](n: N, node_id: int) -> N:
-    n.node_id = node_id
-    return n
+from tests import nodes
 
 
 def describe_get_node_attributes():
@@ -68,10 +59,7 @@ def describe_get_node_attributes():
             ),
             (IntermediateValue(identifier=1), {"shape": "circle", "fontsize": "8"}),
             (Expression(expr="{{ x }}"), {"style": "dashed"}),
-            (
-                Variable(name="x", version=0, value_version=0, scope_level=1),
-                {"style": "dotted"},
-            ),
+            (nodes.var("x"), {"style": "dotted"}),
             (Node(), {}),
         ],
         ids=[
@@ -115,39 +103,39 @@ def describe_get_node_label():
 
 
 def describe_dump_node():
-    def should_add_node_with_default_shape(dot: gv.Digraph):
+    def should_add_node_with_default_shape():
+        dot = gv.Digraph()
+
         dump_node(
-            _with_id(Variable(name="x", version=0, value_version=0, scope_level=1), 0),
+            nodes.with_id(
+                Variable(name="x", version=0, value_version=0, scope_level=1), 0
+            ),
             dot,
         )
 
         assert dot.body == ['\t0 [label="x@0,0" shape=box style=dotted]\n']
 
-    def should_let_type_attributes_override_default_shape(dot: gv.Digraph):
-        dump_node(_with_id(IntermediateValue(identifier=1), 0), dot)
+    def should_let_type_attributes_override_default_shape():
+        dot = gv.Digraph()
+
+        dump_node(nodes.with_id(IntermediateValue(identifier=1), 0), dot)
 
         assert dot.body == ['\t0 [label="$1" fontsize=8 shape=circle]\n']
 
 
 def describe_dump_edge():
-    @pytest.fixture
-    def n1() -> Node:
-        return _with_id(Node(), 1)
+    def should_skip_transitive_order_edge_by_default():
+        n1, n2 = nodes.with_id(Node(), 1), nodes.with_id(Node(), 2)
+        dot = gv.Digraph()
 
-    @pytest.fixture
-    def n2() -> Node:
-        return _with_id(Node(), 2)
-
-    def should_skip_transitive_order_edge_by_default(
-        n1: Node, n2: Node, dot: gv.Digraph
-    ):
         dump_edge(ORDER_TRANS, n1, n2, dot)
 
         assert dot.body == []
 
-    def should_dump_transitive_order_edge_when_requested(
-        n1: Node, n2: Node, dot: gv.Digraph
-    ):
+    def should_dump_transitive_order_edge_when_requested():
+        n1, n2 = nodes.with_id(Node(), 1), nodes.with_id(Node(), 2)
+        dot = gv.Digraph()
+
         dump_edge(ORDER_TRANS, n1, n2, dot, include_transitive=True)
 
         assert dot.body == [
@@ -182,9 +170,10 @@ def describe_dump_edge():
             "def loop item with loop_with",
         ],
     )
-    def should_dump_edge(
-        n1: Node, n2: Node, dot: gv.Digraph, edge: Edge, expected: str
-    ):
+    def should_dump_edge(edge: Edge, expected: str):
+        n1, n2 = nodes.with_id(Node(), 1), nodes.with_id(Node(), 2)
+        dot = gv.Digraph()
+
         dump_edge(edge, n1, n2, dot)
 
         assert dot.body == [expected]
@@ -197,14 +186,14 @@ def describe_dump_graph():
         assert result.source == "digraph {\n\tnode [fontname=Courier]\n}\n"
 
     def should_include_transitive_edges_when_requested():
-        g = Graph()
+        graph = Graph()
         t1 = Task(action="file")
         t2 = Task(action="copy")
-        g.add_node(t1)
-        g.add_node(t2)
-        g.add_edge(t1, t2, ORDER_TRANS)
+        graph.add_node(t1)
+        graph.add_node(t2)
+        graph.add_edge(t1, t2, ORDER_TRANS)
 
-        result = dump_graph(g, include_transitive=True)
+        result = dump_graph(graph, include_transitive=True)
 
         assert (
             f"\t{t1.node_id} -> {t2.node_id} [label=ORDER color=grey penwidth=2.5 style=dotted]\n"
@@ -212,18 +201,18 @@ def describe_dump_graph():
         )
 
     def should_dump_nodes_and_edges():
-        g = Graph()
+        graph = Graph()
         t1 = Task(action="file")
         t2 = Task(action="copy")
         v = Variable(name="x", version=0, value_version=0, scope_level=1)
-        g.add_node(t1)
-        g.add_node(t2)
-        g.add_node(v)
-        g.add_edge(t1, t2, ORDER)
-        g.add_edge(t1, t2, ORDER_TRANS)
-        g.add_edge(v, t2, Keyword(keyword="args.path"))
+        graph.add_node(t1)
+        graph.add_node(t2)
+        graph.add_node(v)
+        graph.add_edge(t1, t2, ORDER)
+        graph.add_edge(t1, t2, ORDER_TRANS)
+        graph.add_edge(v, t2, Keyword(keyword="args.path"))
 
-        result = dump_graph(g)
+        result = dump_graph(graph)
 
         assert result.source == (
             "digraph {\n"

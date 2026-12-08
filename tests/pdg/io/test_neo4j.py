@@ -8,6 +8,7 @@ from scansible.pdg import (
     DEF,
     ORDER,
     USE,
+    Edge,
     Expression,
     Graph,
     Keyword,
@@ -19,74 +20,46 @@ from scansible.pdg import (
 )
 from scansible.pdg.io.neo4j import dump_edge, dump_graph, dump_node
 from scansible.utils import LineColumn
-
-
-@pytest.fixture
-def g() -> Graph:
-    return Graph()
+from tests import nodes
 
 
 def describe_dump_node():
-    def should_dump_expression():
-        e = Expression(expr="{{ test }}")
-        e.node_id = 0
-
-        result = dump_node(e)
-
-        assert (
-            result
-            == '(n0:Expression { expr: "{{ test }}", impure_components: "[]", location: null, node_id: 0 })'
-        )
-
-    def should_dump_variable():
-        v = Variable(name="test", version=0, value_version=0, scope_level=1)
-        v.node_id = 0
-
-        result = dump_node(v)
-
-        assert (
-            result
-            == '(n0:Variable { location: null, name: "test", node_id: 0, prior_version: null, scope_level: 1, value_version: 0, version: 0 })'
-        )
-
-    def should_dump_task():
-        t = Task(action="file", name="task name")
-        t.node_id = 0
-
-        result = dump_node(t)
-
-        assert (
-            result
-            == '(n0:Task { action: "file", location: null, name: "task name", node_id: 0 })'
-        )
-
-    def should_dump_task_with_location():
-        t = Task(
-            action="file",
-            name="task name",
-            location=NodeLocation(
-                path="test.yml", start=LineColumn(1, 10), end=LineColumn(1, 10)
+    @pytest.mark.parametrize(
+        ("node", "expected"),
+        [
+            (
+                Expression(expr="{{ test }}"),
+                '(n0:Expression { expr: "{{ test }}", impure_components: "[]", location: null, node_id: 0 })',
             ),
-        )
-        t.node_id = 0
+            (
+                Variable(name="test", version=0, value_version=0, scope_level=1),
+                '(n0:Variable { location: null, name: "test", node_id: 0, prior_version: null, scope_level: 1, value_version: 0, version: 0 })',
+            ),
+            (
+                Task(action="file", name="task name"),
+                '(n0:Task { action: "file", location: null, name: "task name", node_id: 0 })',
+            ),
+            (
+                Task(
+                    action="file",
+                    name="task name",
+                    location=NodeLocation(
+                        path="test.yml", start=LineColumn(1, 10), end=LineColumn(1, 10)
+                    ),
+                ),
+                '(n0:Task { action: "file", location: "{\\"path\\": \\"test.yml\\", \\"start\\": [1, 10], \\"end\\": [1, 10], \\"includer_location\\": null}", name: "task name", node_id: 0 })',
+            ),
+            (
+                ScalarLiteral(type="str", value="literal value"),
+                '(n0:ScalarLiteral { location: null, node_id: 0, type: "str", value: "literal value" })',
+            ),
+        ],
+        ids=["expression", "variable", "task", "task with location", "string literal"],
+    )
+    def should_dump_node(node: Node, expected: str):
+        node.node_id = 0
 
-        result = dump_node(t)
-
-        assert (
-            result
-            == '(n0:Task { action: "file", location: "{\\"path\\": \\"test.yml\\", \\"start\\": [1, 10], \\"end\\": [1, 10], \\"includer_location\\": null}", name: "task name", node_id: 0 })'
-        )
-
-    def should_dump_literal_string():
-        lit = ScalarLiteral(type="str", value="literal value")
-        lit.node_id = 0
-
-        result = dump_node(lit)
-
-        assert (
-            result
-            == '(n0:ScalarLiteral { location: null, node_id: 0, type: "str", value: "literal value" })'
-        )
+        assert dump_node(node) == expected
 
     @pytest.mark.parametrize(
         ("type_", "value"),
@@ -116,80 +89,62 @@ def describe_dump_node():
 
 
 def describe_dump_edge():
-    def should_dump_order_edge():
-        n1, n2 = Node(), Node()
-        n1.node_id = 1
-        n2.node_id = 2
-        e = ORDER
+    @pytest.mark.parametrize(
+        ("edge", "expected"),
+        [
+            (ORDER, "(n1)-[:ORDER { back: false, transitive: false }]->(n2)"),
+            (DEF, "(n1)-[:DEF]->(n2)"),
+            (USE, "(n1)-[:USE]->(n2)"),
+            (
+                Keyword(keyword="the.keyword"),
+                '(n1)-[:KEYWORD { keyword: "the.keyword" }]->(n2)',
+            ),
+        ],
+        ids=["order", "def", "use", "keyword"],
+    )
+    def should_dump_edge(edge: Edge, expected: str):
+        n1, n2 = nodes.with_id(Node(), 1), nodes.with_id(Node(), 2)
 
-        result = dump_edge(e, n1, n2)
-
-        assert result == "(n1)-[:ORDER { back: false, transitive: false }]->(n2)"
-
-    def should_dump_def_edge():
-        n1, n2 = Node(), Node()
-        n1.node_id = 1
-        n2.node_id = 2
-        e = DEF
-
-        result = dump_edge(e, n1, n2)
-
-        assert result == "(n1)-[:DEF]->(n2)"
-
-    def should_dump_use_edge():
-        n1, n2 = Node(), Node()
-        n1.node_id = 1
-        n2.node_id = 2
-        e = USE
-
-        result = dump_edge(e, n1, n2)
-
-        assert result == "(n1)-[:USE]->(n2)"
-
-    def should_dump_keyword_edge():
-        n1, n2 = Node(), Node()
-        n1.node_id = 1
-        n2.node_id = 2
-        e = Keyword(keyword="the.keyword")
-
-        result = dump_edge(e, n1, n2)
-
-        assert result == '(n1)-[:KEYWORD { keyword: "the.keyword" }]->(n2)'
+        assert dump_edge(edge, n1, n2) == expected
 
 
 def describe_dump_graph():
-    def should_return_empty_query_for_empty_graph(g: Graph):
-        result = dump_graph(g)
+    def should_return_empty_query_for_empty_graph():
+        graph = Graph()
+        result = dump_graph(graph)
 
         assert not result
 
-    def should_return_query_for_graph_with_single_node(g: Graph):
+    def should_return_query_for_graph_with_single_node():
+        graph = Graph()
         t = Task(action="file", name="task name")
-        g.add_node(t)
+        graph.add_node(t)
 
-        result = dump_graph(g)
+        result = dump_graph(graph)
 
         assert result == "CREATE " + dump_node(t)
 
-    def should_return_query_for_graph_with_multiple_nodes_without_edges(g: Graph):
+    def should_return_query_for_graph_with_multiple_nodes_without_edges():
+        graph = Graph()
         t = Task(action="file", name="task name")
-        v = Variable(name="avar", version=0, value_version=0, scope_level=1)
-        g.add_node(t)
-        g.add_node(v)
+        v = nodes.var("avar")
+        graph.add_node(t)
+        graph.add_node(v)
 
-        result = dump_graph(g)
+        result = dump_graph(graph)
 
         assert result == "CREATE " + ", \n".join([dump_node(t), dump_node(v)])
 
-    def should_return_query_for_graph_with_multiple_nodes_with_edges(g: Graph):
+    def should_return_query_for_graph_with_multiple_nodes_with_edges():
+        graph = Graph()
         t = Task(action="file", name="task name")
-        v = Variable(name="avar", version=0, value_version=0, scope_level=1)
+        v = nodes.var("avar")
         e = Keyword(keyword="args.path")
-        g.add_node(t)
-        g.add_node(v)
-        g.add_edge(v, t, e)
+        graph.add_node(t)
+        graph.add_node(v)
+        graph.add_edge(v, t, e)
 
-        result = dump_graph(g)
+        result = dump_graph(graph)
 
         assert result == "CREATE " + ", \n".join(
             [dump_node(t), dump_node(v), dump_edge(e, v, t)]

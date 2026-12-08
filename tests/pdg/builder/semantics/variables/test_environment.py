@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import pytest
+
 from scansible import ast
 from scansible.pdg.builder.semantics.variables.environment import (
     EnvironmentStack,
@@ -85,35 +87,30 @@ def describe_scoping():
 
         assert result is None
 
-    def should_define_magic_variables():
+    @pytest.mark.parametrize(
+        ("name", "env_type"),
+        [
+            ("ansible_version", EnvironmentType.MAGIC_VARS),
+            ("ansible_os_family", EnvironmentType.HOST_FACTS),
+        ],
+        ids=["magic", "host_fact"],
+    )
+    def should_predefine_variable(name: str, env_type: EnvironmentType):
         env_stack = EnvironmentStack()
 
-        vdef = env_stack.get_variable_definition("ansible_version")
+        vdef = env_stack.get_variable_definition(name)
 
         assert vdef is not None
-        assert vdef.env_type == EnvironmentType.MAGIC_VARS
+        assert vdef.env_type == env_type
 
-    def should_return_same_magic_variable():
+    @pytest.mark.parametrize(
+        "name", ["ansible_version", "ansible_os_family"], ids=["magic", "host_fact"]
+    )
+    def should_return_same_predefined_variable(name: str):
         env_stack = EnvironmentStack()
 
-        v1 = env_stack.get_variable_definition("ansible_version")
-        v2 = env_stack.get_variable_definition("ansible_version")
-
-        assert v1 is v2
-
-    def should_define_host_facts():
-        env_stack = EnvironmentStack()
-
-        vdef = env_stack.get_variable_definition("ansible_os_family")
-
-        assert vdef is not None
-        assert vdef.env_type == EnvironmentType.HOST_FACTS
-
-    def should_return_same_host_fact():
-        env_stack = EnvironmentStack()
-
-        v1 = env_stack.get_variable_definition("ansible_os_family")
-        v2 = env_stack.get_variable_definition("ansible_os_family")
+        v1 = env_stack.get_variable_definition(name)
+        v2 = env_stack.get_variable_definition(name)
 
         assert v1 is v2
 

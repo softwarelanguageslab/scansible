@@ -7,7 +7,6 @@ import pytest
 from scansible.console import configure_logging
 from scansible.pdg import build_pdg
 from tests._utils import write_project
-from tests.graph_matchers import create_graph
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -35,13 +34,6 @@ def pytest_collection_modifyitems(
     for item in items:
         if "slow" in item.keywords:
             item.add_marker(skip_slow)
-
-
-@pytest.fixture
-def g() -> Graph:
-    g = create_graph({}, [])
-    assert g.num_nodes == 0
-    return g
 
 
 @pytest.fixture
